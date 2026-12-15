@@ -8,6 +8,8 @@
 *.pfx
 
 # Dependencies and build output
+.venv/
+.vendor/
 node_modules/
 .pnpm-store/
 dist/
@@ -30,6 +32,11 @@ venv/
 *.sqlite
 *.sqlite3
 *.db
+test_amarpay.db
+amarpay.db
+ci.db
+alembic_dev.db
+cli_test.db
 uploads/
 logs/
 *.log

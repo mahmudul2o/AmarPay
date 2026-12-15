@@ -10,7 +10,11 @@
 - **Country / currency:** Bangladesh / BDT.
 - **Payment methods:** mobile banking wallets used in Bangladesh. Start with bKash, Nagad, Rocket, and Upay; keep the list configurable.
 - **Product:** one-time client invoices.
+- **Customer flow:** choose a wallet → see payment instructions → pay → submit the transaction ID.
 - **Confirmation:** automatic approval from transaction SMS received on the owner's Android phone.
+- **Wallet accounts:** personal bKash/Nagad/Rocket/Upay accounts. Provider terms still need review before live use.
+- **Auto-approval limit:** none. Every exact match can auto-approve; keep a kill switch and daily reconciliation.
+- **Android support:** Android 11+ (minSdk 30), compatible with the owner's Android 14 phone and future phones.
 - **Stack:** Python + FastAPI + MySQL, plus an Android companion app.
 
 See [DECISIONS.md](DECISIONS.md) for the decision log.
@@ -280,11 +284,13 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ### Phase 0 — Inputs and guardrails
 
-- Confirm Android phone/device and Android version.
+- Android 14 confirmed; build for Android 11+.
+- Personal wallet accounts confirmed.
+- No auto-approval amount limit confirmed.
+- Customer wallet-selection flow confirmed.
 - Collect 2–3 **redacted** SMS samples per wallet (bKash, Nagad, Rocket, Upay), including sender ID and full message.
-- Confirm personal vs merchant wallet accounts.
-- Decide auto-approval threshold and freshness window.
-- Make repository private; confirm name.
+- Decide the SMS freshness window.
+- Make repository private later; no sensitive data in Git until then.
 - **Exit:** parser fixtures and matching rules agreed; no real money involved.
 
 ### Phase 1 — Backend foundation
@@ -341,25 +347,21 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 | # | Decision | Notes |
 |---|---|---|
-| 1 | Android device | Required for SMS reading. Confirm model and Android version. iOS cannot read SMS. |
-| 2 | SMS samples | Need redacted samples for each wallet to build reliable parsers. |
-| 3 | Account type | Personal or merchant wallets? Affects provider terms and risk. |
-| 4 | Match requirement | Recommended: customer-submitted transaction ID **and** SMS transaction ID **and** amount must match. Confirm. |
-| 5 | Auto-approval limit | Auto-approve all exact matches, or require review above a configurable amount? |
-| 6 | Freshness window | How old can an SMS be and still auto-approve? |
-| 7 | Raw SMS retention | Delete after parsing, or keep encrypted for a short dispute window? |
-| 8 | Notifications | Email, Telegram, or both? |
-| 9 | App distribution | Personal sideloaded APK, or attempt Play Store? |
-| 10 | Repository visibility | Currently public; private recommended. |
-| 11 | Name | Confirm rights to “AmarPay” or rename. |
+| 1 | SMS samples | **Still needed:** redacted samples for each wallet to build reliable parsers. |
+| 2 | Freshness window | How old can an SMS be and still auto-approve? Proposed: 24 hours. |
+| 3 | Raw SMS retention | Delete after parsing, or keep encrypted for a short dispute window? Proposed: parsed fields only, plus a message hash. |
+| 4 | Notifications | Email, Telegram, or both? |
+| 5 | App distribution | Personal sideloaded APK, or attempt Play Store? Proposed: sideloaded APK. |
+| 6 | Repository visibility | Owner will make it private later; no sensitive data in Git until then. |
+| 7 | Name | Confirm rights to “AmarPay” or rename. |
 
 ---
 
 ## 10. Immediate next steps
 
-1. Confirm the Android phone/version.
-2. Provide redacted SMS samples for bKash, Nagad, Rocket, and Upay.
-3. Confirm personal vs merchant accounts.
-4. Confirm the exact match rule and auto-approval limit.
-5. Make the GitHub repository private.
-6. Then scaffold Phase 1 and the Android app in small, pushed commits.
+1. Build the FastAPI/MySQL backend foundation and invoice/payment-method pages.
+2. Build the Android 11+ companion app with device registration and SMS forwarding.
+3. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay.
+4. Add parser fixtures and matching tests.
+5. Test with simulated SMS before enabling real auto-approval.
+6. Make the GitHub repository private before adding real account details.

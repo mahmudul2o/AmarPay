@@ -1,0 +1,59 @@
+from app.services.sms_parser import parse_sms
+
+
+def test_parses_bkash_incoming_message():
+    parsed = parse_sms(
+        "bKash",
+        "You have received Tk 1,500.00 from 01712345678. TrxID ABC123XYZ. "
+        "Your new balance is Tk 2,000.00.",
+    )
+    assert parsed.provider == "bkash"
+    assert parsed.transaction_id == "ABC123XYZ"
+    assert parsed.amount_poisha == 150000
+    assert parsed.sender_number == "01712345678"
+    assert parsed.is_incoming_credit is True
+    assert parsed.error is None
+
+
+def test_parses_nagad_message_with_bdt_and_txnid():
+    parsed = parse_sms(
+        "Nagad",
+        "You have received BDT 500 from 01812345678. TxnID NGD12345. Balance BDT 1,000.",
+    )
+    assert parsed.provider == "nagad"
+    assert parsed.transaction_id == "NGD12345"
+    assert parsed.amount_poisha == 50000
+    assert parsed.sender_number == "01812345678"
+    assert parsed.is_incoming_credit is True
+
+
+def test_ignores_outgoing_transfer():
+    parsed = parse_sms(
+        "bKash",
+        "You have sent Tk 500.00 to 01712345678. TrxID OUT12345. Your new balance is Tk 100.",
+    )
+    assert parsed.transaction_id == "OUT12345"
+    assert parsed.amount_poisha == 50000
+    assert parsed.is_incoming_credit is False
+
+
+def test_does_not_accept_otp_messages():
+    parsed = parse_sms("bKash", "Your bKash verification code is 123456. Do not share it.")
+    assert parsed.is_incoming_credit is False
+    assert parsed.error is not None
+
+
+def test_missing_transaction_id_is_an_error():
+    parsed = parse_sms("bKash", "You have received Tk 500.00 from 01712345678.")
+    assert parsed.amount_poisha == 50000
+    assert parsed.transaction_id is None
+    assert parsed.error is not None
+
+
+def test_supports_commas_and_decimal_amounts():
+    parsed = parse_sms(
+        "Upay",
+        "You have received Tk 12,345.67 from 01912345678. TrxID UPAY9988.",
+    )
+    assert parsed.amount_poisha == 1234567
+    assert parsed.provider == "upay"

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Pay {{ invoice.invoice_number }} · AmarPay{% endblock %}
+{% block content %}
+<div class="pay-page">
+  <a class="back-link" href="/i/{{ invoice.public_token }}">← Back to invoice</a>
+
+  <div class="pay-layout">
+    <section class="wallet-panel">
+      <p class="eyebrow eyebrow-light">Send exactly</p>
+      <span class="pay-amount">{{ invoice.amount_poisha|bdt }}</span>
+      <p class="wallet-hint">to your chosen {{ account.provider|provider_label }} account</p>
+
+      <div class="account-box">
+        <span class="account-label">{{ account.label }} · {{ account.account_type|title }}</span>
+        <strong class="account-number">{{ account.account_number }}</strong>
+        <span class="account-holder">{{ account.account_holder }}</span>
+        <button class="copy-button" type="button" data-copy="{{ account.account_number }}">
+          Copy number
+        </button>
+      </div>
+
+      {% if account.instructions %}
+        <div class="instructions">
+          <strong>Instructions</strong>
+          <p>{{ account.instructions }}</p>
+        </div>
+      {% endif %}
+
+      <ol class="pay-steps">
+        <li>Open the {{ account.provider|provider_label }} app and send the exact amount.</li>
+        <li>Copy the transaction ID from the wallet receipt or SMS.</li>
+        <li>Submit it on this page so we can match the payment.</li>
+      </ol>
+    </section>
+
+    <section class="form-panel">
+      <p class="eyebrow">Step 2</p>
+      <h1>Confirm your payment</h1>
+      <p class="form-intro">
+        Enter the sender number and the wallet transaction ID. We will match it against
+        the SMS received by the owner and the invoice amount.
+      </p>
+
+      {% if error %}
+        <div class="alert" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="/i/{{ invoice.public_token }}/pay/{{ account.id }}" class="payment-form">
+        <label for="sender_number">Your wallet number</label>
+        <input
+          id="sender_number"
+          name="sender_number"
+          type="tel"
+          inputmode="numeric"
+          autocomplete="tel"
+          placeholder="01XXXXXXXXX"
+          value="{{ form.sender_number }}"
+          required
+        >
+        <span class="field-hint">The number you paid from, for example 01712345678.</span>
+
+        <label for="transaction_id">Transaction ID (TrxID)</label>
+        <input
+          id="transaction_id"
+          name="transaction_id"
+          type="text"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="e.g. ABC123XYZ"
+          value="{{ form.transaction_id }}"
+          required
+        >
+        <span class="field-hint">Copy it exactly from the wallet receipt or SMS. It is case-insensitive.</span>
+
+        <button class="primary-button" type="submit">Submit payment for verification</button>
+      </form>
+
+      <p class="privacy-note">
+        Only submit after you have sent the money. Do not share your wallet PIN or OTP with anyone.
+      </p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        var original = button.textContent;
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = original; }, 1600);
+      } catch (error) {
+        button.textContent = "Select the number above";
+      }
+    });
+  });
+</script>
+{% endblock %}

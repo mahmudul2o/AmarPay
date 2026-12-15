@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}AmarPay — personal payment automation{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Bangladesh · BDT</p>
+  <h1>Invoices with SMS-assisted confirmation.</h1>
+  <p class="hero-copy">
+    Create a one-time invoice, let your client choose a mobile wallet, and confirm
+    the payment from the wallet transaction message.
+  </p>
+  <div class="hero-steps">
+    <div class="step-card">
+      <span class="step-number">01</span>
+      <strong>Choose a wallet</strong>
+      <span>bKash, Nagad, Rocket, Upay, or another account you add.</span>
+    </div>
+    <div class="step-card">
+      <span class="step-number">02</span>
+      <strong>Pay the invoice</strong>
+      <span>Send the exact BDT amount to the displayed personal account.</span>
+    </div>
+    <div class="step-card">
+      <span class="step-number">03</span>
+      <strong>Submit the TrxID</strong>
+      <span>The backend matches it with the wallet SMS and the invoice amount.</span>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,6 +1,6 @@
 # AmarPay (working title)
 
-Personal payment automation system. **Status: planning — no application code yet.**
+Personal payment automation system. **Status: backend scaffold — invoice flow and SMS matching tested; Android app next.**
 
 > **Naming note:** “AmarPay” is also the name of an existing payment service. This is a working title only until naming rights are confirmed. This project must not imply affiliation with, or impersonate, any existing provider.
 
@@ -29,10 +29,48 @@ A licensed merchant/aggregator API with signed webhooks can be added later as a 
 - Automated refunds and payouts stay disabled or require manual approval until explicitly designed, reviewed, and tested.
 - The repository is currently public. Treat everything committed as permanently visible; recommend making it private before adding application/infrastructure details.
 
+## Current backend slice
+
+Implemented:
+
+- One-time BDT invoices with unguessable public links.
+- Wallet selection page (bKash, Nagad, Rocket, Upay, configurable accounts).
+- Payment instructions and customer TrxID submission.
+- Device-token-authenticated SMS ingestion endpoint.
+- Parser for incoming wallet messages and exact-match auto-approval.
+- Duplicate SMS and transaction-ID protection.
+- Append-only ledger entry for an approved payment.
+- Local CLI for demo data, devices, wallets, and invoices.
+- Tests for parsing, invoice flow, exact matching, mismatches, and duplicates.
+
+Not built yet:
+
+- Admin login/dashboard (currently CLI-managed).
+- Android companion app.
+- Receipts, notifications, and daily reconciliation.
+- Real SMS parser fixtures — redacted samples are still needed.
+
+## Local development
+
+Full requirements are in [docs/SETUP.md](docs/SETUP.md). The intended commands after installing Python venv support and creating the MySQL database are:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+cp .env.example .env
+# edit .env with your local MySQL URL
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.cli seed-demo
+.venv/bin/uvicorn app.main:app --reload
+```
+
+No Docker, Redis, or Node.js is required.
+
 ## Documents
 
 - [Roadmap and architecture plan](docs/PLAN.md) — draft for discussion; open decisions are listed there.
 - [Decision log](docs/DECISIONS.md) — confirmed and pending project decisions.
+- [Local setup](docs/SETUP.md) — required tools, MySQL setup, and Android Studio notes.
 
 ## Collaboration workflow
 

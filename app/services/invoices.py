@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import secrets
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.security import generate_device_token, hash_token
+from app.models import Device, Invoice, PaymentAccount, PaymentSubmission
+from app.models.enums import DeviceStatus, InvoiceStatus
+
+
+def create_invoice(
+    db: Session,
+    *,
+    client_name: str,
+    description: str,
+    amount_poisha: int,
+    client_email: str | None = None,
+    client_phone: str | None = None,
+    due_date: date | None = None,
+    notes: str | None = None,
+) -> Invoice:
+    if amount_poisha <= 0:
+        raise ValueError("Invoice amount must be greater than zero.")
+
+    invoice = Invoice(
+        public_token=secrets.token_urlsafe(32),
+        invoice_number=f"INV-{date.today():%Y%m%d}-{secrets.token_hex(3).upper()}",
+        client_name=client_name.strip(),
+        client_email=client_email.strip() if client_email else None,
+        client_phone=client_phone.strip() if client_phone else None,
+        description=description.strip(),
+        amount_poisha=amount_poisha,
+        currency="BDT",
+        status=InvoiceStatus.DRAFT.value,
+        issue_date=date.today(),
+        due_date=due_date,
+        notes=notes.strip() if notes else None,
+    )
+    db.add(invoice)
+    db.flush()
+    return invoice
+
+
+def add_payment_account(
+    db: Session,
+    *,
+    provider: str,
+    label: str,
+    account_number: str,
+    account_holder: str,
+    account_type: str = "personal",
+    instructions: str | None = None,
+    sort_order: int = 0,
+    active: bool = True,
+) -> PaymentAccount:
+    account = PaymentAccount(
+        provider=provider.strip().lower(),
+        label=label.strip(),
+        account_number=account_number.strip(),
+        account_holder=account_holder.strip(),
+        account_type=account_type.strip().lower(),
+        instructions=instructions.strip() if instructions else None,
+        sort_order=sort_order,
+        active=active,
+    )
+    db.add(account)
+    db.flush()
+    return account
+
+
+def create_device(db: Session, *, name: str, platform: str = "android") -> tuple[Device, str]:
+    token = generate_device_token()
+    device = Device(
+        name=name.strip(),
+        platform=platform.strip().lower(),
+        token_hash=hash_token(token),
+        status=DeviceStatus.ACTIVE.value,
+    )
+    db.add(device)
+    db.flush()
+    return device, token
+
+
+def get_invoice_by_token(db: Session, token: str) -> Invoice | None:
+    return db.scalar(select(Invoice).where(Invoice.public_token == token))
+
+
+def get_active_accounts(db: Session) -> list[PaymentAccount]:
+    return list(
+        db.scalars(
+            select(PaymentAccount)
+            .where(PaymentAccount.active.is_(True))
+            .order_by(PaymentAccount.sort_order, PaymentAccount.id)
+        )
+    )
+
+
+def get_latest_submission(db: Session, invoice_id: int) -> PaymentSubmission | None:
+    return db.scalar(
+        select(PaymentSubmission)
+        .where(PaymentSubmission.invoice_id == invoice_id)
+        .order_by(PaymentSubmission.id.desc())
+        .limit(1)
+    )

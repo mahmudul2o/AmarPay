@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base
+from app.models.enums import (
+    DeviceStatus,
+    InvoiceStatus,
+    SmsMatchStatus,
+    SmsParseStatus,
+    SubmissionStatus,
+)
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (
+        CheckConstraint("amount_poisha > 0", name="ck_invoice_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    public_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    invoice_number: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    client_name: Mapped[str] = mapped_column(String(120))
+    client_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    client_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    description: Mapped[str] = mapped_column(String(500))
+    amount_poisha: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3), default="BDT")
+    status: Mapped[str] = mapped_column(
+        String(32), default=InvoiceStatus.DRAFT.value, index=True
+    )
+    issue_date: Mapped[date] = mapped_column(Date, default=date.today)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    submissions: Mapped[list[PaymentSubmission]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="PaymentSubmission.id"
+    )
+    ledger_entries: Mapped[list[LedgerEntry]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan"
+    )
+
+
+class PaymentAccount(Base):
+    __tablename__ = "payment_accounts"
+    __table_args__ = (
+        UniqueConstraint("provider", "account_number", name="uq_account_provider_number"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    account_number: Mapped[str] = mapped_column(String(64))
+    account_holder: Mapped[str] = mapped_column(String(120))
+    account_type: Mapped[str] = mapped_column(String(32), default="personal")
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    submissions: Mapped[list[PaymentSubmission]] = relationship(back_populates="payment_account")
+
+
+class PaymentSubmission(Base):
+    __tablename__ = "payment_submissions"
+    __table_args__ = (
+        UniqueConstraint(
+            "payment_account_id", "transaction_id", name="uq_submission_account_trx"
+        ),
+        CheckConstraint("amount_poisha > 0", name="ck_submission_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
+    payment_account_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_accounts.id"), index=True
+    )
+    sender_number: Mapped[str] = mapped_column(String(32))
+    transaction_id: Mapped[str] = mapped_column(String(80), index=True)
+    amount_poisha: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(
+        String(32), default=SubmissionStatus.PENDING.value, index=True
+    )
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="submissions")
+    payment_account: Mapped[PaymentAccount] = relationship(back_populates="submissions")
+    ledger_entries: Mapped[list[LedgerEntry]] = relationship(back_populates="submission")
+
+
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    platform: Mapped[str] = mapped_column(String(40), default="android")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default=DeviceStatus.ACTIVE.value, index=True
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    sms_events: Mapped[list[SmsEvent]] = relationship(back_populates="device")
+
+
+class SmsEvent(Base):
+    __tablename__ = "sms_events"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_poisha IS NULL OR amount_poisha > 0",
+            name="ck_sms_amount_positive",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), default="unknown", index=True)
+    sender_id: Mapped[str] = mapped_column(String(80))
+    message_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    transaction_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    amount_poisha: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    sender_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    parse_status: Mapped[str] = mapped_column(
+        String(32), default=SmsParseStatus.FAILED.value, index=True
+    )
+    parse_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    match_status: Mapped[str] = mapped_column(
+        String(32), default=SmsMatchStatus.NOT_APPLICABLE.value, index=True
+    )
+    match_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    matched_submission_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_submissions.id"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    device: Mapped[Device] = relationship(back_populates="sms_events")
+    matched_submission: Mapped[PaymentSubmission | None] = relationship()
+
+
+class LedgerEntry(Base):
+    __tablename__ = "ledger_entries"
+    __table_args__ = (
+        UniqueConstraint("submission_id", "entry_type", name="uq_ledger_submission_type"),
+        CheckConstraint("amount_poisha > 0", name="ck_ledger_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
+    submission_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_submissions.id"), nullable=True, index=True
+    )
+    entry_type: Mapped[str] = mapped_column(String(32), default="charge")
+    amount_poisha: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3), default="BDT")
+    description: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="ledger_entries")
+    submission: Mapped[PaymentSubmission | None] = relationship(back_populates="ledger_entries")

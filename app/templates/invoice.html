@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Invoice {{ invoice.invoice_number }} · AmarPay{% endblock %}
+{% block content %}
+<div class="invoice-shell">
+  <section class="invoice-card">
+    <div class="invoice-topline">
+      <div>
+        <p class="eyebrow">Invoice</p>
+        <h1>{{ invoice.invoice_number }}</h1>
+      </div>
+      <span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span>
+    </div>
+
+    <p class="client-line">For <strong>{{ invoice.client_name }}</strong></p>
+    <p class="invoice-description">{{ invoice.description }}</p>
+
+    <div class="amount-block">
+      <span class="amount">{{ invoice.amount_poisha|bdt }}</span>
+      <span class="currency-note">Bangladeshi Taka</span>
+    </div>
+
+    <div class="meta-grid">
+      <div>
+        <span class="meta-label">Issued</span>
+        <strong>{{ invoice.issue_date.strftime('%d %b %Y') }}</strong>
+      </div>
+      <div>
+        <span class="meta-label">Due</span>
+        <strong>{{ invoice.due_date.strftime('%d %b %Y') if invoice.due_date else 'On receipt' }}</strong>
+      </div>
+      <div>
+        <span class="meta-label">Currency</span>
+        <strong>{{ invoice.currency }}</strong>
+      </div>
+    </div>
+
+    {% if invoice.status == 'paid' %}
+      <div class="notice notice-success">
+        <strong>Payment received.</strong>
+        <span>
+          This invoice is paid.
+          {% if latest_submission %}Transaction {{ latest_submission.transaction_id|mask_trx }} was verified.{% endif %}
+        </span>
+      </div>
+    {% elif invoice.status in ['payment_submitted', 'pending_review'] %}
+      <div class="notice notice-warning">
+        <strong>Payment submitted — checking now.</strong>
+        <span>
+          We have your transaction ID and are waiting for the matching wallet SMS.
+          If the amount or sender does not match, the owner will review it.
+        </span>
+      </div>
+    {% elif invoice.status == 'cancelled' %}
+      <div class="notice notice-muted">
+        <strong>This invoice is cancelled.</strong>
+        <span>Please contact the business if you think this is a mistake.</span>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if invoice.status in ['awaiting_payment', 'overdue'] %}
+    <section class="payment-section">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Step 1</p>
+          <h2>Choose a payment method</h2>
+        </div>
+        <p>Pay the exact amount, then submit the transaction ID on the next page.</p>
+      </div>
+
+      {% if accounts %}
+        <div class="method-grid">
+          {% for account in accounts %}
+            <a class="method-card" href="/i/{{ invoice.public_token }}/pay/{{ account.id }}">
+              <span class="wallet-icon wallet-{{ account.provider }}">{{ account.provider[:1]|upper }}</span>
+              <span class="method-copy">
+                <strong>{{ account.provider|provider_label }}</strong>
+                <small>{{ account.label }}</small>
+              </span>
+              <span class="method-arrow" aria-hidden="true">→</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <strong>No payment methods are active.</strong>
+          <span>The owner needs to add a wallet account before this invoice can be paid.</span>
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <p class="security-note">
+    This page never asks for your wallet PIN, OTP, or banking password.
+    Only send money to the account shown after you choose a method.
+  </p>
+</div>
+{% endblock %}

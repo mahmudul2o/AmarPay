@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+PROVIDER_MARKERS = {
+    "bkash": ("bkash", "bikash"),
+    "nagad": ("nagad",),
+    "rocket": ("rocket", "dbbl"),
+    "upay": ("upay",),
+}
+
+TRX_RE = re.compile(
+    r"\b(?:trx\s*id|txn\s*id|trxid|txnid|transaction\s*id|transaction\s*no)\s*[:\-]?\s*"
+    r"([A-Za-z0-9]{6,40})\b",
+    re.IGNORECASE,
+)
+AMOUNT_RE = re.compile(
+    r"(?:tk\.?|bdt|৳)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+    re.IGNORECASE,
+)
+AMOUNT_AFTER_RE = re.compile(
+    r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:tk\.?|bdt|৳)",
+    re.IGNORECASE,
+)
+PHONE_RE = re.compile(r"(?:\+?88)?01[3-9]\d{8}")
+INCOMING_RE = re.compile(
+    r"\b(received|credited|deposited|you have got|money received)\b", re.IGNORECASE
+)
+OUTGOING_RE = re.compile(
+    r"\b(sent|paid|payment successful|withdrawn|cash out|transfer successful|debited)\b",
+    re.IGNORECASE,
+)
+SENSITIVE_RE = re.compile(r"\b(otp|one[- ]time password|verification code|pin)\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class ParsedSms:
+    provider: str | None
+    transaction_id: str | None
+    amount_poisha: int | None
+    sender_number: str | None
+    is_incoming_credit: bool
+    error: str | None = None
+
+    @property
+    def is_complete(self) -> bool:
+        return bool(self.transaction_id and self.amount_poisha and not self.error)
+
+
+def infer_provider(sender_id: str, message: str, provider_hint: str | None = None) -> str | None:
+    blob = f"{sender_id} {message}".lower()
+    for provider, markers in PROVIDER_MARKERS.items():
+        if any(marker in blob for marker in markers):
+            return provider
+
+    hint = (provider_hint or "").strip().lower()
+    if hint in PROVIDER_MARKERS:
+        return hint
+    return None
+
+
+def _normalise_phone(value: str | None) -> str | None:
+    if not value:
+        return None
+    digits = re.sub(r"\D", "", value)
+    if digits.startswith("88") and len(digits) == 13:
+        digits = digits[2:]
+    return digits or None
+
+
+def _amount_to_poisha(raw: str) -> int:
+    cleaned = raw.replace(",", "")
+    try:
+        amount = Decimal(cleaned)
+    except InvalidOperation as exc:
+        raise ValueError("Could not read the amount from the wallet message.") from exc
+
+    if amount <= 0:
+        raise ValueError("The wallet message amount is not positive.")
+    if amount.as_tuple().exponent < -2:
+        raise ValueError("The wallet message amount has more than two decimal places.")
+    return int((amount * 100).quantize(Decimal(1)))
+
+
+def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) -> ParsedSms:
+    body = " ".join((message or "").split())
+    provider = infer_provider(sender_id, body, provider_hint)
+
+    if not body:
+        return ParsedSms(provider, None, None, None, False, "Empty SMS body.")
+
+    if SENSITIVE_RE.search(body):
+        return ParsedSms(
+            provider,
+            None,
+            None,
+            None,
+            False,
+            "Ignored a message that appears to contain an OTP or PIN.",
+        )
+
+    trx_match = TRX_RE.search(body)
+    transaction_id = trx_match.group(1).upper() if trx_match else None
+
+    amount_match = AMOUNT_RE.search(body) or AMOUNT_AFTER_RE.search(body)
+    amount_poisha = None
+    amount_error = None
+    if amount_match:
+        try:
+            amount_poisha = _amount_to_poisha(amount_match.group(1))
+        except ValueError as exc:
+            amount_error = str(exc)
+    else:
+        amount_error = "Could not find an amount in the wallet message."
+
+    phone_match = PHONE_RE.search(body)
+    sender_number = _normalise_phone(phone_match.group(0) if phone_match else None)
+
+    is_incoming = bool(INCOMING_RE.search(body)) and not bool(OUTGOING_RE.search(body))
+
+    error = amount_error
+    if not transaction_id:
+        error = "Could not find a transaction ID in the wallet message."
+
+    return ParsedSms(
+        provider=provider,
+        transaction_id=transaction_id,
+        amount_poisha=amount_poisha,
+        sender_number=sender_number,
+        is_incoming_credit=is_incoming,
+        error=error,
+    )
