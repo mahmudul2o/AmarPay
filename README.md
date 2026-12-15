@@ -6,21 +6,23 @@ Personal payment automation system. **Status: planning — no application code y
 
 ## Purpose
 
-Build a personal, automated layer around a **licensed payment service provider (PSP)** to:
+Build a personal invoice and payment-tracking system for **Bangladesh / BDT**, starting with one-time client invoices and mobile-banking wallets (bKash, Nagad, Rocket, Upay, and configurable additions).
 
-- create payment requests or invoices and send checkout links;
-- confirm payments from signed provider webhooks (never from the browser redirect alone);
-- issue receipts and notify the owner;
-- reconcile charges, fees, refunds, and payouts against provider reports;
-- give the owner a small, secure admin dashboard.
+The first version is expected to use **manual wallet transfer with owner verification**:
 
-The licensed PSP handles sensitive payment data and moves the funds. This project is **not** a card processor, bank, or money-transfer business.
+- create and share one-time invoices;
+- show active wallet payment instructions to the client;
+- let the client submit a sender number and transaction ID;
+- require the owner to verify the money in the wallet before marking the invoice paid;
+- issue receipts, notify the owner, and keep an audit trail.
+
+A licensed merchant/aggregator API with signed webhooks can be added later for true automatic confirmation. This project is **not** a card processor, bank, wallet operator, or money-transfer business, and it does not automate banking apps, OTPs, PINs, or statements.
 
 ## Hard boundaries
 
-- Never store card numbers, CVV/CVC, full magnetic-stripe data, or provider private keys in this repository.
-- Never commit `.env` files, real customer data, or production credentials.
-- Use provider test/sandbox mode until the live-readiness checklist is complete.
+- Never store card numbers, CVV/CVC, full magnetic-stripe data, wallet PINs, OTPs, or provider private keys in this repository.
+- Never commit `.env` files, real customer data, wallet account details, or production credentials.
+- Use test data until the live-readiness checklist is complete; use provider sandbox mode when an API provider is added.
 - Automated refunds and payouts stay disabled or require manual approval until explicitly designed, reviewed, and tested.
 - The repository is currently public. Treat everything committed as permanently visible; recommend making it private before adding application/infrastructure details.
 
@@ -33,7 +35,7 @@ The licensed PSP handles sensitive payment data and moves the funds. This projec
 
 - `main` is the deployable branch. Work happens on short-lived feature branches and is merged through a pull request.
 - Every meaningful change is committed locally and pushed to `origin` (`git@github.com:mahmudul2o/AmarPay.git`).
-- CI must run linting, type-checking, tests, and secret scanning before merge once the stack is chosen.
+- CI must run linting, type-checking, tests, and secret scanning before merge once the scaffold exists.
 - Only `.env.example` is committed. Real values stay in a local `.env` or the deployment platform's secret manager.
 - Never commit real customer, payment, or provider sandbox data. Use generated test fixtures.
 

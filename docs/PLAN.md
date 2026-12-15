@@ -1,228 +1,292 @@
-# Draft Plan — Personal Payment Automation System
+# Plan — Personal Payment Automation (Bangladesh / BDT)
 
-**Status:** Draft — personal payment automation confirmed; provider and stack open  
+**Status:** Scope confirmed; collection method and provider still open  
 **Last updated:** 2026-12-15  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
-**Confirmed scope:** This project will **accept payments for the owner through a licensed payment service provider (PSP)** and automate the surrounding workflow. It will not become a payment processor or gateway for third parties. See [DECISIONS.md](DECISIONS.md) for the decision log. Several implementation choices are still open; see [Open decisions](#open-decisions).
+## Confirmed choices
+
+- **Business model:** personal payment automation for the owner's own payments, not a gateway for third-party merchants.
+- **Country / currency:** Bangladesh / BDT.
+- **Payment methods:** mobile banking wallets used in Bangladesh. Start with bKash, Nagad, Rocket, and Upay; make the list configurable so more can be added later.
+- **Product:** one-time client invoices.
+- **Stack:** Python + FastAPI + MySQL.
+- **Fund handling:** the owner's wallet/merchant account receives the money. The application does not hold funds or store card data.
+
+See [DECISIONS.md](DECISIONS.md) for the decision log.
 
 ---
 
-## 1. Scope
+## 1. The critical decision: how payments are confirmed
 
-### In scope for the first useful version
+There are two valid models. They are not equivalent.
 
-1. **Payment requests / invoices** — create an order with a fixed amount and currency, and get a hosted checkout link.
-2. **Hosted checkout** — the customer pays on the provider's secure page. Our system never sees or stores raw card details.
-3. **Trusted payment confirmation** — verify the provider webhook signature, deduplicate events, and move the order through a controlled state machine. The browser success page is informational only.
-4. **Receipts and notifications** — email or message the customer and owner after a verified payment.
-5. **Admin dashboard** — one owner account with MFA; list orders, inspect events, issue an approved refund, resend a receipt.
-6. **Reconciliation** — compare internal records with the provider's settlement/payout report so fees and net amounts are visible.
-7. **Audit trail** — append-only record of sensitive actions (refund, manual status change, login, configuration change).
+### Model A — Manual wallet transfer + owner verification
 
-### Explicitly out of scope initially
+The customer opens an invoice, sees the owner's active wallet accounts (bKash, Nagad, Rocket, Upay, etc.), sends the money through the wallet app, then submits the sender number and transaction ID. The invoice becomes **PAYMENT_SUBMITTED**, not paid. The owner checks the wallet statement and approves or rejects it.
 
-- Becoming a card processor, bank, wallet, or remittance business.
-- Holding customer funds or settling money to third-party merchants.
-- Merchant onboarding, KYC/AML programs, or split payments.
-- Storing PAN, CVV/CVC, or provider credentials in Git.
-- Fully automated refunds or payouts without human approval.
-- Microservices, multi-region active/active, or complex event streaming.
+**This is the realistic option for personal mobile-banking accounts.** It automates invoices, payment instructions, notifications, receipt generation, and reconciliation — but **not payment confirmation**.
 
-### Definition of “automated”
+Important limits:
 
-A payment is created once; the provider collects the money; signed webhooks trigger confirmation, receipt delivery, owner notification, ledger entries, and reconciliation. Ambiguous or high-risk cases (amount mismatch, late payment, duplicate event, dispute, refund) are flagged for manual review rather than guessed at.
+- Personal wallet accounts generally do not provide merchant APIs or webhooks.
+- The application must never automate the banking app, OTP, PIN, or scrape statements.
+- A screenshot or transaction ID is a claim, not proof. The owner must verify the money in the wallet statement before approving.
+- Transaction IDs must be unique per wallet account, and duplicate submissions must be blocked and flagged.
+- Using a personal account to receive business payments may violate the provider's terms. Confirm this with the provider; a merchant account is the safer route.
+
+### Model B — Licensed PSP / aggregator API
+
+The owner obtains a merchant account with a licensed Bangladeshi payment service provider or aggregator that supports mobile wallets. The application creates a hosted checkout, receives signed webhooks, and marks the invoice paid automatically.
+
+This provides real automation but depends on:
+
+- merchant eligibility and KYC approval;
+- supported wallets and settlement terms;
+- official API access and signed webhooks;
+- provider fees and settlement timing.
+
+Do not hardcode a provider until its current merchant terms and API capabilities are confirmed.
+
+### Recommended path
+
+Start with **Model A** if the accounts are personal. Build the invoice and verification workflow cleanly, with a provider adapter boundary so **Model B** can be added later without rewriting the core.
 
 ---
 
-## 2. Recommended architecture
+## 2. Recommended MVP
 
-Start with a **modular monolith, PostgreSQL, and a background worker**. This is easy to reason about, back up, and secure, and avoids distributed-system failure modes that a personal project does not need.
+1. Owner logs in with MFA.
+2. Owner creates a one-time invoice in BDT.
+3. System generates an unguessable public invoice link.
+4. Customer opens the link and sees the amount, reference, due date, and active wallet accounts.
+5. Customer pays through a wallet app, then submits sender number + transaction ID (screenshot optional).
+6. Owner receives a notification and reviews the submission against the wallet statement.
+7. Owner approves it → invoice becomes paid, ledger entry is written, receipt is generated.
+8. Owner rejects it with a reason → invoice returns to awaiting payment.
+9. Dashboard shows outstanding, submitted, paid, overdue, and rejected invoices.
+
+**Not in MVP:** subscriptions, automatic wallet confirmation, automatic refunds, payouts, multi-currency, third-party merchants, or card processing.
+
+---
+
+## 3. Architecture
+
+Use a **modular monolith** and a small background worker. Avoid microservices for this scale.
 
 ```text
 Customer / Owner
       |
       v
-Web app (admin + hosted checkout return pages)
+FastAPI application
+  - Admin UI (Jinja2 + HTMX)
+  - Public invoice pages
+  - Invoice/payment/verification modules
+  - Auth + audit logging
       |
-      +--> Application modules (orders, payments, refunds, reconciliation, auth)
-      |          |
-      |          +--> PostgreSQL (source of truth for app state)
-      |          +--> Job queue / worker (receipts, notifications, report imports)
-      |          +--> Email or messaging provider
+      +--> MySQL 8 (source of truth)
+      +--> Background worker (receipts, notifications, reminders)
+      +--> Email / Telegram notification provider
       |
-      v
-Provider adapter ---> Licensed PSP (hosted checkout + signed webhooks)
-
-Webhook endpoint <--- PSP
-      |
-      +--> verify signature -> persist raw event -> idempotent processing
+      +--> Optional later: PSP adapter -> hosted checkout + webhooks
 ```
 
-### Proposed default stack (to confirm)
+### Stack
 
-| Layer | Default proposal | Why |
-|---|---|---|
-| Language | TypeScript | One language across UI, API, and worker |
-| Web app | Next.js (App Router) | Simple full-stack app; good hosted pages and admin UI |
-| Database | PostgreSQL | Transactions, uniqueness constraints, reliable money records |
-| ORM/migrations | Drizzle ORM | Explicit SQL-friendly schema and migrations |
-| Background jobs | `pg-boss` (Postgres-backed) | No extra queue service for personal scale |
-| Auth | Auth.js or Better Auth with MFA/TOTP | Owner-only admin, secure sessions |
-| Tests | Vitest + Playwright | Unit tests for money/state logic; end-to-end checkout tests |
-| Local dev | Docker Compose for Postgres | Reproducible environment |
-| Hosting | Managed app platform + managed Postgres | HTTPS, backups, secret management without server administration |
+| Layer | Choice |
+|---|---|
+| Language | Python 3.12+ |
+| Web framework | FastAPI |
+| Database | MySQL 8+, `utf8mb4` |
+| ORM / migrations | SQLAlchemy 2.0 + Alembic |
+| Validation / settings | Pydantic v2 + pydantic-settings |
+| UI | Jinja2 + HTMX + Tailwind CSS (server-rendered, responsive) |
+| Auth | Argon2 password hashing, server-side sessions, TOTP MFA |
+| Background work | Database-backed outbox + worker process; no Redis required initially |
+| Tests | pytest + httpx; Playwright for critical browser flows |
+| Local environment | Docker Compose for MySQL |
+| CI | GitHub Actions: lint, type-check, tests, migration check, secret scan |
 
-Alternatives are fine (for example, Python/FastAPI + PostgreSQL). The important parts are the boundaries, state machine, idempotency, and testing — not the framework.
+A separate React frontend is unnecessary for the first version. The FastAPI API can support one later.
 
-### Provider adapter boundary
-
-Keep all PSP-specific code behind one internal interface:
-
-- `createCheckout(order)` → checkout URL + provider reference
-- `verifyWebhook(headers, rawBody)` → verified event
-- `fetchPayment(providerPaymentId)` → authoritative status (fallback for missed webhooks)
-- `refund(payment, amount, idempotencyKey)` → refund record
-- `listSettlements(from, to)` → payouts/settlement report
-
-This lets us start with one provider in sandbox and add another later without rewriting order logic.
-
-### Suggested core data model
-
-All amounts are stored as **integer minor units** (for example, poisha/cents) with an ISO currency code; never floating point.
-
-- `orders` — public ID, description, amount, currency, customer contact, status, timestamps.
-- `payment_attempts` — order, provider, provider payment/session ID, method summary, status, amount.
-- `webhook_events` — provider, unique provider event ID, verified flag, raw payload, received/processed timestamps, processing result. Unique index on `(provider, provider_event_id)`.
-- `refunds` — payment, amount, reason, status, provider refund ID, approver, timestamps.
-- `ledger_entries` — append-only entries for charge, provider fee, refund, fee reversal, adjustment, and payout; each links to its source record.
-- `settlements` / `settlement_items` — imported provider payout reports and their link to individual payments/refunds.
-- `audit_logs` — actor, action, target type/ID, metadata, timestamp.
-- `jobs` — queued background work.
-
-### Order state machine
+### Suggested project structure
 
 ```text
-DRAFT -> OPEN -> PAID -> FULFILLED
-          |       |  \-> PARTIALLY_REFUNDED -> REFUNDED
-          |       \-> DISPUTED
-          v
-      EXPIRED / CANCELLED / FAILED
+app/
+  main.py
+  core/            # settings, security, logging
+  db/              # engine, session, base
+  models/          # SQLAlchemy models
+  schemas/         # Pydantic request/response models
+  services/        # invoice, payment verification, receipts, notifications
+  api/             # JSON/admin routes
+  web/             # Jinja2 pages and HTMX endpoints
+  templates/
+  static/
+  workers/         # outbox/notification worker
+alembic/
+tests/
+docs/
+```
+
+### Data model for Model A
+
+All amounts are stored as integer **poisha** (`BIGINT`), with currency `BDT`. Never use floating point for money.
+
+- `admin_users` — email, password hash, MFA secret, active flag, timestamps.
+- `admin_sessions` — hashed session token, expiry, IP/user agent, revoked flag.
+- `clients` — optional reusable client record: name, email, phone.
+- `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes, timestamps.
+- `payment_accounts` — wallet provider, label, account number, account holder, account type, instructions, optional QR image, active flag, sort order.
+- `payment_submissions` — invoice, chosen account, sender number, transaction ID, claimed amount, paid-at time, optional private screenshot, status, reviewer, review notes, timestamps.
+- `ledger_entries` — append-only charge/reversal/adjustment entries linked to invoices and submissions.
+- `receipts` — receipt number, invoice, issued time, delivery status.
+- `audit_logs` — actor, action, target, metadata, IP, timestamp.
+- `outbox_jobs` — queued notifications/receipts with retry state.
+
+### Invoice state machine
+
+```text
+DRAFT -> SENT -> AWAITING_PAYMENT -> PAYMENT_SUBMITTED -> PAID
+                       |                    |
+                       |                    +-> AWAITING_PAYMENT  (rejected)
+                       +-> OVERDUE
+                       +-> CANCELLED
 ```
 
 Rules:
 
-- Only server-side code changes status; every transition is validated.
-- Only a **verified webhook** or an authoritative provider status check can mark an order `PAID`.
-- A duplicate webhook, out-of-order event, or browser refresh must not create a second payment, receipt, ledger entry, or notification.
-- A paid amount/currency mismatch never silently marks an order paid; it is flagged for review.
-- Transitions and their side effects are committed in one database transaction; notifications run through the job queue after commit.
+- A customer submission only moves an invoice to `PAYMENT_SUBMITTED`.
+- Only an authenticated owner approval moves it to `PAID`.
+- Approval is transactional: validate amount/currency, write the ledger entry, update the invoice, create the receipt/outbox job, and write the audit log.
+- A transaction ID is unique per payment account. A duplicate is rejected and flagged.
+- Amount mismatch is flagged for review, never silently accepted.
+- Rejected submissions keep their history; they are not deleted.
 
-### Key correctness rules
+### Model B adapter boundary (later)
 
-- **Verify before trust:** check the webhook signature against the raw request body and reject stale timestamps.
-- **Idempotency everywhere:** unique constraints on provider event IDs and refund/create-payment idempotency keys; worker jobs are retry-safe.
-- **Provider is authoritative for money movement:** when in doubt, re-fetch payment status and compare with settlement reports.
-- **No negative balances:** refunds cannot exceed captured minus already-refunded amounts; enforce in a transaction.
-- **Append-only money history:** corrections are new ledger entries, never edits or deletes.
-- **Auditability:** sensitive actions and webhook processing results are logged.
+Keep provider-specific code behind an interface:
 
----
+- `create_checkout(invoice)` → checkout URL + provider reference
+- `verify_webhook(headers, raw_body)` → verified event
+- `fetch_payment(provider_payment_id)` → authoritative status
+- `refund(payment, amount, idempotency_key)` → refund record
+- `list_settlements(from, to)` → payout/settlement report
 
-## 3. Security and privacy baseline
-
-- Hosted checkout or provider tokenization only; no raw cardholder data touches our servers.
-- Secrets live in `.env` locally and a secret manager in deployment; `.env*` is ignored except `.env.example`.
-- Admin access: MFA, strong password hashing, secure HTTP-only cookies, session expiry, login throttling, and rate limiting.
-- Webhook endpoint: signature verification, replay protection, size limits, structured logging without sensitive payload fields.
-- Input validation on every boundary; parameterized queries; CSRF protection for admin mutations.
-- HTTPS only, security headers (HSTS, CSP, frame restrictions), dependency and secret scanning in CI.
-- Encrypted database backups with periodic restore tests; least-privilege provider API keys; separate sandbox and live credentials.
-- Alerts for failed webhook processing, payment/amount mismatches, refund failures, and unusual admin activity.
-- Data minimization: collect only the customer contact details needed for receipts/support; document retention and deletion.
+Webhook processing must verify signatures, persist raw events, deduplicate by provider event ID, and be retry-safe. A browser redirect must never mark an invoice paid.
 
 ---
 
-## 4. Repository and delivery workflow
+## 4. Security and privacy
 
-- `main` is always deployable; use short-lived branches and pull requests.
-- Each meaningful step is committed locally and pushed to `origin` so GitHub is the backup and collaboration point.
-- CI (once scaffolding exists): format/lint, type-check, unit + integration tests, build, secret scan, dependency audit.
-- No direct secrets, customer data, or production dumps in commits, issues, screenshots, or CI logs.
-- Database changes only through reviewed migrations committed to the repo.
-- **Repository visibility:** the GitHub repo is currently publicly accessible. For a payment application, make it private and invite collaborators explicitly. If it must stay public, treat all code and docs as permanently public and keep operational details out.
+- Owner-only admin with MFA, Argon2 password hashing, secure HTTP-only cookies, session expiry, CSRF protection, and login rate limiting.
+- Public invoice links use random tokens, not sequential IDs, and expose only the minimum necessary information.
+- Wallet account numbers are sensitive personal data: show them only on active invoices, mask them in logs, and never commit real account details to Git.
+- No OTP, PIN, banking-app automation, or statement scraping. Ever.
+- Uploaded screenshots are optional, private, size/type validated, and never publicly served.
+- All admin mutations and payment approvals are audit-logged.
+- HTTPS only; security headers; input validation; parameterized queries; rate limits.
+- Secrets in `.env` locally and a secret manager in deployment. Only `.env.example` is committed.
+- Encrypted MySQL backups with periodic restore tests.
+- Alerts for duplicate transaction IDs, repeated rejected submissions, failed notifications, and unusual admin activity.
+
+### Provider-terms check
+
+Before going live, confirm with bKash/Nagad/Rocket/Upay (and any aggregator) whether the intended use of the account is permitted. This plan does not replace their terms, merchant rules, or local legal/tax advice.
 
 ---
 
-## 5. Phased roadmap
+## 5. Delivery workflow
 
-### Phase 0 — Decisions and guardrails (now)
+- `main` is deployable; use short-lived branches and pull requests.
+- Commit and push each meaningful step to `origin` so GitHub is the backup.
+- Add tests with each feature, especially invoice state transitions and payment approval.
+- No real customer data, wallet numbers, screenshots, or credentials in Git.
+- Keep decisions in [DECISIONS.md](DECISIONS.md) and update this plan when scope changes.
+- Make the GitHub repository private before adding application code. It is currently public.
+- Use a staging environment and sandbox/test invoices before real client use.
 
-- Confirm the business model, country, currency, payment methods, and provider.
-- Confirm naming rights for “AmarPay”.
-- Make the repository private (recommended) and define collaborator roles.
-- Write a one-page threat model and a live-readiness checklist.
-- **Exit:** decisions recorded; no real money involved.
+---
+
+## 6. Phased roadmap
+
+### Phase 0 — Final decisions
+
+- Choose Model A (manual verification) or Model B (merchant API). Recommended starting point: Model A.
+- Confirm whether the wallet accounts are personal or merchant accounts.
+- Confirm the name “AmarPay” or choose a different name.
+- Make the repository private.
+- **Exit:** collection model, provider approach, and name decided.
 
 ### Phase 1 — Foundation
 
-- Scaffold the chosen stack, environment validation, `.env.example`, Docker Compose Postgres.
-- Database schema + migrations for orders and webhook events (start small, grow with phases).
-- Health endpoint, structured logging, error handling, CI pipeline.
-- **Exit:** app runs locally and in a staging environment; CI is green.
+- Scaffold FastAPI, MySQL, SQLAlchemy, Alembic, Jinja2/HTMX, Docker Compose.
+- Settings, logging, health check, error handling, CI.
+- Admin user bootstrap, login, sessions, MFA, CSRF.
+- Base layout and dashboard shell.
+- **Exit:** app runs locally; admin can log in securely; CI is green.
 
-### Phase 2 — Payment sandbox MVP
+### Phase 2 — Invoice MVP
 
-- Provider adapter + hosted checkout creation.
-- Signed webhook endpoint with persistence, deduplication, and retry-safe processing.
-- Order state machine, fallback status fetch, and reconciliation-safe ledger entries for charges and fees.
-- Receipt and owner notification jobs.
-- Owner-only admin login with MFA, order list/detail, and webhook event viewer.
-- Tests: state transitions, duplicate/out-of-order webhooks, bad signature, amount mismatch, concurrency.
-- **Exit:** end-to-end sandbox payment works reliably; full test suite passes.
+- Client and invoice CRUD.
+- BDT amounts in poisha; invoice numbering; due dates.
+- Public invoice page with unguessable token.
+- Payment-account configuration (bKash, Nagad, Rocket, Upay, other).
+- Invoice states, overdue handling, cancellation.
+- **Exit:** owner can create and share a correct invoice.
 
-### Phase 3 — Automation and reconciliation
+### Phase 3 — Manual payment verification
 
-- Daily provider settlement/payout import and matching against charges/refunds/fees.
-- Unmatched-item review queue and alerting.
-- Manual-approval refund flow with idempotency and audit log.
-- Report views: revenue, fees, refunds, net payout.
-- **Exit:** sandbox settlement data reconciles with internal records.
+- Customer payment submission form (sender number, transaction ID, amount, paid-at, optional screenshot).
+- Duplicate and mismatch detection.
+- Owner review queue with approve/reject and audit log.
+- Ledger entry, receipt generation, email/Telegram notifications.
+- Tests for duplicate IDs, wrong amounts, repeated submissions, unauthorized approval.
+- **Exit:** one complete invoice → payment → verification → receipt flow works end-to-end with test data.
 
-### Phase 4 — Hardening and live pilot
+### Phase 4 — Automation and reporting
 
-- Security review against the threat model, rate limits, backups + restore drill, monitoring/alerting.
-- Privacy/terms/refund-policy pages and data retention rules.
-- Provider live-mode onboarding/approval as required (KYC, bank account, etc.).
-- Small live pilot with low limits and manual oversight; verify one real payment, one refund, and one settlement.
-- **Exit:** signed live-readiness checklist complete; kill switch documented.
+- Payment reminders and overdue notifications.
+- Dashboard totals: outstanding, submitted, paid, overdue, rejected.
+- CSV export for accounting.
+- Optional private screenshot storage and retention policy.
+- **Exit:** daily workflow is usable without manual database work.
 
-### Phase 5 — Later enhancements
+### Phase 5 — Optional provider integration
 
-- Subscriptions, recurring invoices, payment reminders.
-- Additional providers and routing rules (only behind the adapter interface).
-- Guardrailed payout automation with approval limits and anomaly checks.
-- Multi-currency and accounting exports.
+- Add a licensed PSP/aggregator adapter only if merchant access is available.
+- Hosted checkout, signed webhooks, idempotent processing, settlement import.
+- Keep manual verification as a fallback.
+- **Exit:** provider sandbox payment and webhook reconciliation pass.
+
+### Phase 6 — Hardening and live pilot
+
+- Threat-model review, rate limits, backup/restore drill, monitoring, alerting.
+- Privacy/refund policy and data-retention rules.
+- Small live pilot with one client and a low amount.
+- **Exit:** live checklist signed off; rollback/kill switch documented.
 
 ---
 
-## 6. Open decisions
+## 7. Open decisions
 
-| # | Decision | Recommendation / notes |
+| # | Decision | Notes |
 |---|---|---|
-| 1 | Business model | **Confirmed:** accept payments for your own products/services via a licensed PSP. Becoming a gateway for other merchants is out of scope. |
-| 2 | Country, currency, payment methods | Determines which licensed providers are available (cards, mobile wallets, bank transfer, international cards). |
-| 3 | Provider | Choose one with a sandbox, signed webhooks, and official API docs. Do not hardcode a provider before confirming availability in your country. |
-| 4 | Meaning of “automated” | Confirm priority: payment links/invoices, subscriptions, receipts, refunds, reconciliation, notifications, or payouts. |
-| 5 | Stack and hosting | Default proposal above; confirm preference and budget. |
-| 6 | Repository visibility | Currently public; recommend private for the payment app. Personal project with invited collaborators, or public portfolio? |
-| 7 | Naming | Confirm you have the right to use “AmarPay”; otherwise rename before public launch. |
+| 1 | Collection model | **Model A** manual wallet verification (works with personal accounts) or **Model B** merchant/aggregator API (true automation). Recommended: A first. |
+| 2 | Account type | Are the bKash/Nagad/Rocket/Upay accounts personal, merchant, or a mix? |
+| 3 | Wallet list | Start with bKash, Nagad, Rocket, Upay. Add others only when needed. |
+| 4 | Provider (Model B) | Confirm merchant eligibility, wallet coverage, fees, settlement, API, and webhooks directly with the provider. |
+| 5 | Notifications | Email, Telegram, or both? |
+| 6 | Screenshot upload | Include optional private screenshots, or transaction ID only? |
+| 7 | Hosting | Where will the app and MySQL run? |
+| 8 | Repository visibility | Currently public; private recommended. |
+| 9 | Name | Confirm rights to “AmarPay” or rename. |
 
 ---
 
-## 7. Immediate next steps
+## 8. Immediate next steps
 
-1. Answer the open decisions (at minimum #1–#4 and #6).
-2. Record the confirmed choices in this document.
-3. Scaffold Phase 1 in small commits, pushing each step to GitHub.
-4. Begin provider sandbox integration only after the provider and scope are confirmed.
+1. Confirm **Model A or Model B**.
+2. Confirm whether the wallet accounts are **personal or merchant**.
+3. Make the GitHub repository private.
+4. Then scaffold Phase 1 and push it in small commits.
