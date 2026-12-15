@@ -1,6 +1,6 @@
-# Plan — Personal Payment Automation (Bangladesh / BDT)
+# Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Scope confirmed; collection method and provider still open  
+**Status:** Automatic SMS approval confirmed; Android app and SMS samples needed  
 **Last updated:** 2026-12-15  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -8,285 +8,358 @@
 
 - **Business model:** personal payment automation for the owner's own payments, not a gateway for third-party merchants.
 - **Country / currency:** Bangladesh / BDT.
-- **Payment methods:** mobile banking wallets used in Bangladesh. Start with bKash, Nagad, Rocket, and Upay; make the list configurable so more can be added later.
+- **Payment methods:** mobile banking wallets used in Bangladesh. Start with bKash, Nagad, Rocket, and Upay; keep the list configurable.
 - **Product:** one-time client invoices.
-- **Stack:** Python + FastAPI + MySQL.
-- **Fund handling:** the owner's wallet/merchant account receives the money. The application does not hold funds or store card data.
+- **Confirmation:** automatic approval from transaction SMS received on the owner's Android phone.
+- **Stack:** Python + FastAPI + MySQL, plus an Android companion app.
 
 See [DECISIONS.md](DECISIONS.md) for the decision log.
 
 ---
 
-## 1. The critical decision: how payments are confirmed
+## 1. How the system works
 
-There are two valid models. They are not equivalent.
+```text
+Owner creates invoice
+        |
+        v
+Client opens invoice link and pays from bKash/Nagad/Rocket/Upay
+        |
+        +--> Client submits transaction ID + sender number on the invoice page
+        |
+        v
+Owner's Android phone receives the wallet transaction SMS
+        |
+        v
+Android app filters allowlisted wallet senders, forwards the message over HTTPS
+        |
+        v
+FastAPI backend parses the SMS and matches it against the invoice
+        |
+        +--> Exact match: invoice PAID, ledger entry, receipt, notification
+        |
+        +--> No exact match: invoice stays PENDING / goes to review queue
+```
 
-### Model A — Manual wallet transfer + owner verification
-
-The customer opens an invoice, sees the owner's active wallet accounts (bKash, Nagad, Rocket, Upay, etc.), sends the money through the wallet app, then submits the sender number and transaction ID. The invoice becomes **PAYMENT_SUBMITTED**, not paid. The owner checks the wallet statement and approves or rejects it.
-
-**This is the realistic option for personal mobile-banking accounts.** It automates invoices, payment instructions, notifications, receipt generation, and reconciliation — but **not payment confirmation**.
-
-Important limits:
-
-- Personal wallet accounts generally do not provide merchant APIs or webhooks.
-- The application must never automate the banking app, OTP, PIN, or scrape statements.
-- A screenshot or transaction ID is a claim, not proof. The owner must verify the money in the wallet statement before approving.
-- Transaction IDs must be unique per wallet account, and duplicate submissions must be blocked and flagged.
-- Using a personal account to receive business payments may violate the provider's terms. Confirm this with the provider; a merchant account is the safer route.
-
-### Model B — Licensed PSP / aggregator API
-
-The owner obtains a merchant account with a licensed Bangladeshi payment service provider or aggregator that supports mobile wallets. The application creates a hosted checkout, receives signed webhooks, and marks the invoice paid automatically.
-
-This provides real automation but depends on:
-
-- merchant eligibility and KYC approval;
-- supported wallets and settlement terms;
-- official API access and signed webhooks;
-- provider fees and settlement timing.
-
-Do not hardcode a provider until its current merchant terms and API capabilities are confirmed.
-
-### Recommended path
-
-Start with **Model A** if the accounts are personal. Build the invoice and verification workflow cleanly, with a provider adapter boundary so **Model B** can be added later without rewriting the core.
+The customer’s transaction ID and the SMS transaction ID must match. The amount must also match the invoice amount exactly. If either is missing or different, the payment is **not** auto-approved.
 
 ---
 
-## 2. Recommended MVP
+## 2. What “automatic” means — and what it does not mean
 
-1. Owner logs in with MFA.
-2. Owner creates a one-time invoice in BDT.
-3. System generates an unguessable public invoice link.
-4. Customer opens the link and sees the amount, reference, due date, and active wallet accounts.
-5. Customer pays through a wallet app, then submits sender number + transaction ID (screenshot optional).
-6. Owner receives a notification and reviews the submission against the wallet statement.
-7. Owner approves it → invoice becomes paid, ledger entry is written, receipt is generated.
-8. Owner rejects it with a reason → invoice returns to awaiting payment.
-9. Dashboard shows outstanding, submitted, paid, overdue, and rejected invoices.
+### Auto-approve only when all checks pass
 
-**Not in MVP:** subscriptions, automatic wallet confirmation, automatic refunds, payouts, multi-currency, third-party merchants, or card processing.
+1. The SMS came from an allowlisted wallet sender ID.
+2. The message matches a known **incoming credit** transaction template for that wallet.
+3. The backend can extract a transaction ID and an amount.
+4. The transaction ID matches the customer-submitted transaction ID.
+5. The amount equals the invoice amount exactly, in poisha.
+6. The currency is BDT.
+7. The sender number matches the customer-submitted sender number when the SMS includes it.
+8. The invoice is awaiting payment or has a pending submission.
+9. The transaction ID has not already been used.
+10. The SMS is within the allowed time window.
+11. The device is registered and authenticated.
+12. No conflicting invoice or duplicate SMS exists.
+
+If any check fails, the payment goes to **PENDING_REVIEW**. It is never guessed.
+
+### Important limitation
+
+SMS is a **signal, not cryptographic proof**. It can be delayed, malformed, or forged on a compromised device. For that reason:
+
+- auto-approval is limited to exact matches;
+- high-value payments can require review above a configurable threshold;
+- the owner can disable auto-approval with a kill switch;
+- daily reconciliation against the wallet statement is still required;
+- a provider merchant API/webhook is the stronger long-term option, if available.
 
 ---
 
 ## 3. Architecture
 
-Use a **modular monolith** and a small background worker. Avoid microservices for this scale.
-
 ```text
-Customer / Owner
-      |
-      v
-FastAPI application
-  - Admin UI (Jinja2 + HTMX)
-  - Public invoice pages
-  - Invoice/payment/verification modules
-  - Auth + audit logging
-      |
-      +--> MySQL 8 (source of truth)
-      +--> Background worker (receipts, notifications, reminders)
-      +--> Email / Telegram notification provider
-      |
-      +--> Optional later: PSP adapter -> hosted checkout + webhooks
+┌──────────────────────────────┐
+│ Android companion app        │
+│ Kotlin + Compose             │
+│ - SMS receiver               │
+│ - allowlist filter           │
+│ - local encrypted queue      │
+│ - device token               │
+└──────────────┬───────────────┘
+               │ HTTPS, authenticated
+               v
+┌──────────────────────────────┐
+│ FastAPI backend              │
+│ - invoice API                │
+│ - SMS ingest API             │
+│ - parser + matching engine   │
+│ - auto-approval transaction  │
+│ - admin web UI (Jinja/HTMX)  │
+│ - audit log + notifications  │
+└──────────────┬───────────────┘
+               │
+               v
+        MySQL 8 database
+               │
+               v
+        Background worker
+        (receipts, notifications, reminders, reconciliation alerts)
 ```
+
+Use a **modular monolith**. No microservices, no message broker for the first version.
 
 ### Stack
 
 | Layer | Choice |
 |---|---|
-| Language | Python 3.12+ |
-| Web framework | FastAPI |
+| Backend | Python 3.12+, FastAPI |
 | Database | MySQL 8+, `utf8mb4` |
 | ORM / migrations | SQLAlchemy 2.0 + Alembic |
 | Validation / settings | Pydantic v2 + pydantic-settings |
-| UI | Jinja2 + HTMX + Tailwind CSS (server-rendered, responsive) |
-| Auth | Argon2 password hashing, server-side sessions, TOTP MFA |
-| Background work | Database-backed outbox + worker process; no Redis required initially |
-| Tests | pytest + httpx; Playwright for critical browser flows |
+| Admin/public UI | Jinja2 + HTMX + Tailwind CSS |
+| Android app | Kotlin + Jetpack Compose + Room + WorkManager + Retrofit/OkHttp |
+| Auth | Argon2, server-side admin sessions, TOTP MFA |
+| Background work | Database-backed outbox + worker |
+| Tests | pytest + httpx; JUnit for Android; Playwright for browser flows |
 | Local environment | Docker Compose for MySQL |
 | CI | GitHub Actions: lint, type-check, tests, migration check, secret scan |
 
-A separate React frontend is unnecessary for the first version. The FastAPI API can support one later.
+### Android app responsibilities
 
-### Suggested project structure
+- Request SMS permission explicitly and explain why.
+- Receive SMS only from allowlisted wallet sender IDs.
+- Filter on-device; **never upload unrelated personal SMS**.
+- Parse nothing sensitive locally beyond what is needed to decide whether to forward.
+- Send the raw allowlisted message and metadata to the backend over TLS.
+- Queue messages locally when offline and retry with an idempotency key.
+- Store the device token in Android Keystore.
+- Show connection status and last successful sync.
+- Support a “pause forwarding” switch.
 
-```text
-app/
-  main.py
-  core/            # settings, security, logging
-  db/              # engine, session, base
-  models/          # SQLAlchemy models
-  schemas/         # Pydantic request/response models
-  services/        # invoice, payment verification, receipts, notifications
-  api/             # JSON/admin routes
-  web/             # Jinja2 pages and HTMX endpoints
-  templates/
-  static/
-  workers/         # outbox/notification worker
-alembic/
-tests/
-docs/
-```
+The backend re-parses the message. It does not trust client-supplied transaction IDs or amounts.
 
-### Data model for Model A
+### Android distribution
 
-All amounts are stored as integer **poisha** (`BIGINT`), with currency `BDT`. Never use floating point for money.
+- A personal, sideloaded APK is the practical route.
+- Google Play restricts SMS permissions to narrow eligible use cases; Play Store distribution may not be approved.
+- iOS does not allow third-party apps to read SMS. If the owner uses an iPhone, a dedicated Android phone or a different integration is required.
+- Prefer a dedicated Android phone for this app rather than a phone full of unrelated apps.
+- Some Android manufacturers aggressively kill background apps; document battery-optimization settings.
 
-- `admin_users` — email, password hash, MFA secret, active flag, timestamps.
+---
+
+## 4. Data model
+
+All amounts are integer **poisha** (`BIGINT`), currency `BDT`. Never floating point.
+
+- `admin_users` — email, password hash, MFA secret, active flag.
 - `admin_sessions` — hashed session token, expiry, IP/user agent, revoked flag.
-- `clients` — optional reusable client record: name, email, phone.
-- `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes, timestamps.
+- `devices` — device name, platform, public device ID, token hash, status, last seen, registered by.
+- `device_registration_codes` — one-time codes for pairing the Android app.
+- `clients` — optional reusable client details.
+- `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes.
 - `payment_accounts` — wallet provider, label, account number, account holder, account type, instructions, optional QR image, active flag, sort order.
-- `payment_submissions` — invoice, chosen account, sender number, transaction ID, claimed amount, paid-at time, optional private screenshot, status, reviewer, review notes, timestamps.
-- `ledger_entries` — append-only charge/reversal/adjustment entries linked to invoices and submissions.
+- `payment_submissions` — invoice, chosen account, sender number, customer-supplied transaction ID, claimed amount, submitted time, status.
+- `sms_events` — device, provider, sender ID, message hash, raw message (encrypted or short-lived), parsed transaction ID, parsed amount, parsed sender number, received time, parse status, matched invoice, match result.
+- `payment_matches` — link between `sms_event` and `payment_submission`, match score/reason, auto-approved flag, reviewer.
+- `ledger_entries` — append-only charge/reversal/adjustment entries.
 - `receipts` — receipt number, invoice, issued time, delivery status.
 - `audit_logs` — actor, action, target, metadata, IP, timestamp.
-- `outbox_jobs` — queued notifications/receipts with retry state.
+- `outbox_jobs` — notifications, receipts, reminders, retries.
 
 ### Invoice state machine
 
 ```text
 DRAFT -> SENT -> AWAITING_PAYMENT -> PAYMENT_SUBMITTED -> PAID
                        |                    |
-                       |                    +-> AWAITING_PAYMENT  (rejected)
+                       |                    +-> PENDING_REVIEW
+                       |                    +-> AWAITING_PAYMENT (rejected/expired)
                        +-> OVERDUE
                        +-> CANCELLED
 ```
 
 Rules:
 
-- A customer submission only moves an invoice to `PAYMENT_SUBMITTED`.
-- Only an authenticated owner approval moves it to `PAID`.
-- Approval is transactional: validate amount/currency, write the ledger entry, update the invoice, create the receipt/outbox job, and write the audit log.
-- A transaction ID is unique per payment account. A duplicate is rejected and flagged.
-- Amount mismatch is flagged for review, never silently accepted.
-- Rejected submissions keep their history; they are not deleted.
-
-### Model B adapter boundary (later)
-
-Keep provider-specific code behind an interface:
-
-- `create_checkout(invoice)` → checkout URL + provider reference
-- `verify_webhook(headers, raw_body)` → verified event
-- `fetch_payment(provider_payment_id)` → authoritative status
-- `refund(payment, amount, idempotency_key)` → refund record
-- `list_settlements(from, to)` → payout/settlement report
-
-Webhook processing must verify signatures, persist raw events, deduplicate by provider event ID, and be retry-safe. A browser redirect must never mark an invoice paid.
+- A customer submission moves the invoice to `PAYMENT_SUBMITTED`.
+- A valid exact SMS match can move it to `PAID` automatically.
+- A partial/ambiguous match moves it to `PENDING_REVIEW`.
+- Only an authenticated owner can manually approve a review item.
+- Approval is transactional: validate, write ledger, update invoice, create receipt/outbox job, and audit log in one transaction.
+- A transaction ID is unique per wallet account. Duplicate use is rejected and flagged.
+- Rejected/duplicate submissions are retained, not deleted.
 
 ---
 
-## 4. Security and privacy
+## 5. SMS parsing and matching rules
 
-- Owner-only admin with MFA, Argon2 password hashing, secure HTTP-only cookies, session expiry, CSRF protection, and login rate limiting.
-- Public invoice links use random tokens, not sequential IDs, and expose only the minimum necessary information.
-- Wallet account numbers are sensitive personal data: show them only on active invoices, mask them in logs, and never commit real account details to Git.
-- No OTP, PIN, banking-app automation, or statement scraping. Ever.
-- Uploaded screenshots are optional, private, size/type validated, and never publicly served.
-- All admin mutations and payment approvals are audit-logged.
-- HTTPS only; security headers; input validation; parameterized queries; rate limits.
-- Secrets in `.env` locally and a secret manager in deployment. Only `.env.example` is committed.
-- Encrypted MySQL backups with periodic restore tests.
-- Alerts for duplicate transaction IDs, repeated rejected submissions, failed notifications, and unusual admin activity.
+### Parser
 
-### Provider-terms check
+Each wallet gets a versioned parser with tests built from redacted real SMS samples:
 
-Before going live, confirm with bKash/Nagad/Rocket/Upay (and any aggregator) whether the intended use of the account is permitted. This plan does not replace their terms, merchant rules, or local legal/tax advice.
+- bKash
+- Nagad
+- Rocket
+- Upay
+- additional wallets later
+
+The parser must:
+
+- recognize only **incoming credit** messages, not outgoing payments or balance alerts;
+- extract transaction ID, amount, sender number (if present), and message timestamp;
+- support `Tk`, `BDT`, commas, decimals, and common wording variations;
+- normalize transaction IDs (trim spaces, uppercase);
+- reject messages containing OTPs or unrelated content;
+- record a parse failure instead of guessing.
+
+### Matching
+
+The matcher runs when either a customer submission or an SMS event arrives:
+
+1. Normalize the customer transaction ID and the SMS transaction ID.
+2. Require exact transaction ID equality.
+3. Require exact amount equality in poisha.
+4. Require BDT.
+5. Compare sender number when available.
+6. Check uniqueness of the transaction ID.
+7. Check the invoice is in an allowed state.
+8. Check the SMS is within the configured freshness window.
+9. Auto-approve only if every required check passes; otherwise flag for review.
+
+If the SMS arrives first, it is stored as unmatched and matched later when the customer submits the transaction ID. If the customer submits first, the invoice stays pending until the SMS arrives.
+
+### Fraud and failure cases
+
+- Fake or forwarded SMS → pending; daily reconciliation catches discrepancies.
+- Duplicate transaction ID → blocked and flagged.
+- Amount mismatch → pending.
+- Multiple invoices with the same amount → require transaction ID; never guess.
+- Outgoing transfer SMS → ignored.
+- Delayed SMS → stays pending until it arrives or the owner reviews.
+- Unknown sender ID/template → stored as unrecognized, not auto-approved.
+- Device offline → local queue; no approval until backend receives it.
 
 ---
 
-## 5. Delivery workflow
+## 6. Security and privacy
+
+- SMS permission is requested on the owner’s device with a clear explanation.
+- Only allowlisted wallet sender IDs are forwarded; all other SMS stays on the phone.
+- No OTP, PIN, banking-app automation, or statement scraping.
+- Device registration uses a one-time code; device tokens are stored hashed in MySQL and in Android Keystore.
+- TLS only; certificate pinning is optional but recommended.
+- Message hashes and unique constraints prevent replay/duplicate processing.
+- Raw SMS retention is short and encrypted; parsed fields are the long-term record. Do not log full messages.
+- Admin access: MFA, secure HTTP-only cookies, CSRF protection, login rate limiting, session expiry.
+- Public invoice links use random tokens, not sequential IDs.
+- Wallet account numbers are personal data: mask in logs, never commit real values.
+- Auto-approval kill switch and per-device pause.
+- Daily reconciliation report: compare auto-approved invoices with the wallet statement; alert on mismatches.
+- Audit every approval, rejection, device change, and parser change.
+- Backups are encrypted and restore-tested.
+
+### Terms and compliance
+
+Using a personal bKash/Nagad/Rocket/Upay account to receive business payments may violate the provider’s terms. Confirm with the provider before going live; a merchant account is safer. This plan does not replace provider terms, tax rules, or local legal advice.
+
+---
+
+## 7. Delivery workflow
 
 - `main` is deployable; use short-lived branches and pull requests.
 - Commit and push each meaningful step to `origin` so GitHub is the backup.
-- Add tests with each feature, especially invoice state transitions and payment approval.
-- No real customer data, wallet numbers, screenshots, or credentials in Git.
+- No real SMS, wallet numbers, customer data, or device tokens in Git.
+- Tests use redacted fixtures and generated transaction IDs.
 - Keep decisions in [DECISIONS.md](DECISIONS.md) and update this plan when scope changes.
 - Make the GitHub repository private before adding application code. It is currently public.
-- Use a staging environment and sandbox/test invoices before real client use.
+- Test with simulated SMS and test invoices before enabling auto-approval for real money.
 
 ---
 
-## 6. Phased roadmap
+## 8. Phased roadmap
 
-### Phase 0 — Final decisions
+### Phase 0 — Inputs and guardrails
 
-- Choose Model A (manual verification) or Model B (merchant API). Recommended starting point: Model A.
-- Confirm whether the wallet accounts are personal or merchant accounts.
-- Confirm the name “AmarPay” or choose a different name.
-- Make the repository private.
-- **Exit:** collection model, provider approach, and name decided.
+- Confirm Android phone/device and Android version.
+- Collect 2–3 **redacted** SMS samples per wallet (bKash, Nagad, Rocket, Upay), including sender ID and full message.
+- Confirm personal vs merchant wallet accounts.
+- Decide auto-approval threshold and freshness window.
+- Make repository private; confirm name.
+- **Exit:** parser fixtures and matching rules agreed; no real money involved.
 
-### Phase 1 — Foundation
+### Phase 1 — Backend foundation
 
-- Scaffold FastAPI, MySQL, SQLAlchemy, Alembic, Jinja2/HTMX, Docker Compose.
+- Scaffold FastAPI, MySQL, SQLAlchemy, Alembic, Docker Compose.
 - Settings, logging, health check, error handling, CI.
-- Admin user bootstrap, login, sessions, MFA, CSRF.
-- Base layout and dashboard shell.
-- **Exit:** app runs locally; admin can log in securely; CI is green.
+- Admin bootstrap, login, sessions, MFA, CSRF.
+- Base admin layout and dashboard shell.
+- **Exit:** backend runs locally; admin login works; CI green.
 
-### Phase 2 — Invoice MVP
+### Phase 2 — Invoices and public payment page
 
 - Client and invoice CRUD.
-- BDT amounts in poisha; invoice numbering; due dates.
+- BDT amounts in poisha, invoice numbering, due dates.
 - Public invoice page with unguessable token.
 - Payment-account configuration (bKash, Nagad, Rocket, Upay, other).
-- Invoice states, overdue handling, cancellation.
-- **Exit:** owner can create and share a correct invoice.
+- Customer payment submission form (sender number, transaction ID, amount).
+- **Exit:** invoice can be created, shared, and submitted against.
 
-### Phase 3 — Manual payment verification
+### Phase 3 — Android SMS ingestion
 
-- Customer payment submission form (sender number, transaction ID, amount, paid-at, optional screenshot).
-- Duplicate and mismatch detection.
-- Owner review queue with approve/reject and audit log.
-- Ledger entry, receipt generation, email/Telegram notifications.
-- Tests for duplicate IDs, wrong amounts, repeated submissions, unauthorized approval.
-- **Exit:** one complete invoice → payment → verification → receipt flow works end-to-end with test data.
+- Kotlin app scaffold, device registration, token storage.
+- SMS permission flow and allowlist filtering.
+- Offline queue and retry.
+- Backend SMS ingest endpoint with authentication, rate limits, idempotency.
+- Parser v1 for bKash with redacted fixtures; then Nagad/Rocket/Upay.
+- **Exit:** test SMS reaches the backend and is parsed correctly; unrelated SMS is ignored.
 
-### Phase 4 — Automation and reporting
+### Phase 4 — Matching and automatic approval
 
-- Payment reminders and overdue notifications.
-- Dashboard totals: outstanding, submitted, paid, overdue, rejected.
-- CSV export for accounting.
-- Optional private screenshot storage and retention policy.
-- **Exit:** daily workflow is usable without manual database work.
+- Matching engine with exact transaction ID + amount + sender checks.
+- Transactional auto-approval, ledger entry, receipt, notification.
+- Review queue for ambiguous/failed matches.
+- Duplicate, replay, mismatch, and spoof-resistance tests.
+- Admin views: SMS events, unmatched events, review queue, audit log.
+- **Exit:** simulated end-to-end invoice → SMS → auto-approved receipt works.
 
-### Phase 5 — Optional provider integration
+### Phase 5 — Hardening and live pilot
 
-- Add a licensed PSP/aggregator adapter only if merchant access is available.
-- Hosted checkout, signed webhooks, idempotent processing, settlement import.
-- Keep manual verification as a fallback.
-- **Exit:** provider sandbox payment and webhook reconciliation pass.
-
-### Phase 6 — Hardening and live pilot
-
-- Threat-model review, rate limits, backup/restore drill, monitoring, alerting.
-- Privacy/refund policy and data-retention rules.
+- Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
+- Daily reconciliation report.
+- Auto-approval threshold and kill switch.
 - Small live pilot with one client and a low amount.
-- **Exit:** live checklist signed off; rollback/kill switch documented.
+- **Exit:** live checklist signed off; rollback documented.
+
+### Phase 6 — Optional provider integration
+
+- If merchant/aggregator access becomes available, add a hosted checkout + signed webhook adapter as a stronger confirmation source.
+- Keep SMS matching as a fallback, not the only long-term mechanism.
 
 ---
 
-## 7. Open decisions
+## 9. Open decisions
 
 | # | Decision | Notes |
 |---|---|---|
-| 1 | Collection model | **Model A** manual wallet verification (works with personal accounts) or **Model B** merchant/aggregator API (true automation). Recommended: A first. |
-| 2 | Account type | Are the bKash/Nagad/Rocket/Upay accounts personal, merchant, or a mix? |
-| 3 | Wallet list | Start with bKash, Nagad, Rocket, Upay. Add others only when needed. |
-| 4 | Provider (Model B) | Confirm merchant eligibility, wallet coverage, fees, settlement, API, and webhooks directly with the provider. |
-| 5 | Notifications | Email, Telegram, or both? |
-| 6 | Screenshot upload | Include optional private screenshots, or transaction ID only? |
-| 7 | Hosting | Where will the app and MySQL run? |
-| 8 | Repository visibility | Currently public; private recommended. |
-| 9 | Name | Confirm rights to “AmarPay” or rename. |
+| 1 | Android device | Required for SMS reading. Confirm model and Android version. iOS cannot read SMS. |
+| 2 | SMS samples | Need redacted samples for each wallet to build reliable parsers. |
+| 3 | Account type | Personal or merchant wallets? Affects provider terms and risk. |
+| 4 | Match requirement | Recommended: customer-submitted transaction ID **and** SMS transaction ID **and** amount must match. Confirm. |
+| 5 | Auto-approval limit | Auto-approve all exact matches, or require review above a configurable amount? |
+| 6 | Freshness window | How old can an SMS be and still auto-approve? |
+| 7 | Raw SMS retention | Delete after parsing, or keep encrypted for a short dispute window? |
+| 8 | Notifications | Email, Telegram, or both? |
+| 9 | App distribution | Personal sideloaded APK, or attempt Play Store? |
+| 10 | Repository visibility | Currently public; private recommended. |
+| 11 | Name | Confirm rights to “AmarPay” or rename. |
 
 ---
 
-## 8. Immediate next steps
+## 10. Immediate next steps
 
-1. Confirm **Model A or Model B**.
-2. Confirm whether the wallet accounts are **personal or merchant**.
-3. Make the GitHub repository private.
-4. Then scaffold Phase 1 and push it in small commits.
+1. Confirm the Android phone/version.
+2. Provide redacted SMS samples for bKash, Nagad, Rocket, and Upay.
+3. Confirm personal vs merchant accounts.
+4. Confirm the exact match rule and auto-approval limit.
+5. Make the GitHub repository private.
+6. Then scaffold Phase 1 and the Android app in small, pushed commits.
