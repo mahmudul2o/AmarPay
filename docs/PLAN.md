@@ -1,10 +1,10 @@
 # Draft Plan — Personal Payment Automation System
 
-**Status:** Draft for discussion  
+**Status:** Draft — personal payment automation confirmed; provider and stack open  
 **Last updated:** 2026-12-15  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
-This plan assumes the project will **accept payments for the owner through a licensed payment service provider (PSP)** and automate the surrounding workflow. It does not assume the project will become a payment processor for third parties. Several choices are still open; see [Open decisions](#open-decisions).
+**Confirmed scope:** This project will **accept payments for the owner through a licensed payment service provider (PSP)** and automate the surrounding workflow. It will not become a payment processor or gateway for third parties. See [DECISIONS.md](DECISIONS.md) for the decision log. Several implementation choices are still open; see [Open decisions](#open-decisions).
 
 ---
 
@@ -210,7 +210,7 @@ Rules:
 
 | # | Decision | Recommendation / notes |
 |---|---|---|
-| 1 | Business model | Accept payments for your own products/services via a licensed PSP. Becoming a gateway for other merchants is a regulated business, not a personal-project scope. |
+| 1 | Business model | **Confirmed:** accept payments for your own products/services via a licensed PSP. Becoming a gateway for other merchants is out of scope. |
 | 2 | Country, currency, payment methods | Determines which licensed providers are available (cards, mobile wallets, bank transfer, international cards). |
 | 3 | Provider | Choose one with a sandbox, signed webhooks, and official API docs. Do not hardcode a provider before confirming availability in your country. |
 | 4 | Meaning of “automated” | Confirm priority: payment links/invoices, subscriptions, receipts, refunds, reconciliation, notifications, or payouts. |

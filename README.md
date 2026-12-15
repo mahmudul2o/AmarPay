@@ -27,6 +27,7 @@ The licensed PSP handles sensitive payment data and moves the funds. This projec
 ## Documents
 
 - [Roadmap and architecture plan](docs/PLAN.md) — draft for discussion; open decisions are listed there.
+- [Decision log](docs/DECISIONS.md) — confirmed and pending project decisions.
 
 ## Collaboration workflow
 
