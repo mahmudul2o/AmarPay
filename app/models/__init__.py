@@ -12,6 +12,7 @@ from app.models.entities import (
     PaymentAccount,
     PaymentSubmission,
     SmsEvent,
+    WebhookDelivery,
 )
 from app.models.enums import (
     PROVIDER_LABELS,
@@ -42,4 +43,5 @@ __all__ = [
     "SmsMatchStatus",
     "SmsParseStatus",
     "SubmissionStatus",
+    "WebhookDelivery",
 ]

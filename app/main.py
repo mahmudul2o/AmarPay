@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.companion import router as companion_api_router
 from app.api.public import router as public_api_router
 from app.api.routes import router as api_router
+from app.api.webhooks import router as webhooks_router
 from app.core.config import get_settings
 from app.web.admin import router as admin_router
 from app.web.auth import AdminAuthRequired, AdminMfaRequired
@@ -35,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(public_api_router)
     app.include_router(companion_api_router)
+    app.include_router(webhooks_router)
     app.include_router(web_router)
     app.include_router(admin_router)
     app.include_router(signup_router)

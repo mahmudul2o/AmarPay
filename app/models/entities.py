@@ -24,6 +24,7 @@ from app.models.enums import (
     SmsParseStatus,
     SubmissionStatus,
 )
+from app.models.webhook_delivery import WebhookDelivery
 
 
 def utcnow() -> datetime:
@@ -68,6 +69,9 @@ class Invoice(Base):
     )
     ledger_entries: Mapped[list[LedgerEntry]] = relationship(
         back_populates="invoice", cascade="all, delete-orphan"
+    )
+    webhook_deliveries: Mapped[list[WebhookDelivery]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="WebhookDelivery.id.desc()"
     )
 
 

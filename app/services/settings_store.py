@@ -8,6 +8,9 @@ from app.models import AppSetting
 AUTO_APPROVE_KEY = "auto_approve"
 BALANCE_VERIFY_KEY = "balance_verify"
 AMOUNT_TOLERANCE_KEY = "amount_tolerance_poisha"
+WEBHOOK_SECRET_KEY = "webhook_secret"
+WEBHOOK_MAX_ATTEMPTS_KEY = "webhook_max_attempts"
+WEBHOOK_TIMEOUT_SECONDS_KEY = "webhook_timeout_seconds"
 
 
 def get_setting(db: Session, key: str) -> str | None:
@@ -66,3 +69,35 @@ def amount_tolerance_poisha(db: Session) -> int:
 
 def amount_tolerance_source(db: Session) -> str:
     return "database" if get_setting(db, AMOUNT_TOLERANCE_KEY) is not None else "default"
+
+
+def webhook_secret(db: Session) -> str:
+    """Shared HMAC secret used to sign outbound webhooks to merchant sites."""
+    stored = get_setting(db, WEBHOOK_SECRET_KEY)
+    if stored:
+        return stored
+    return get_settings().webhook_secret
+
+
+def webhook_max_attempts(db: Session) -> int:
+    stored = get_setting(db, WEBHOOK_MAX_ATTEMPTS_KEY)
+    if stored is not None:
+        try:
+            return max(1, int(stored))
+        except ValueError:
+            pass
+    return max(1, get_settings().webhook_max_attempts)
+
+
+def webhook_timeout_seconds(db: Session) -> int:
+    stored = get_setting(db, WEBHOOK_TIMEOUT_SECONDS_KEY)
+    if stored is not None:
+        try:
+            return max(1, int(stored))
+        except ValueError:
+            pass
+    return max(1, get_settings().webhook_timeout_seconds)
+
+
+def webhook_secret_source(db: Session) -> str:
+    return "database" if get_setting(db, WEBHOOK_SECRET_KEY) is not None else "environment"

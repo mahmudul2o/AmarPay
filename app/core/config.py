@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     balance_verify: bool = False
     amount_tolerance_poisha: int = 500
     sms_max_age_minutes: int = 1440
+    webhook_secret: str = ""
+    webhook_base_url: str = ""
+    webhook_max_attempts: int = 5
+    webhook_timeout_seconds: int = 15
     smtp_host: str = "localhost"
     smtp_port: int = 1025
     smtp_user: str | None = None

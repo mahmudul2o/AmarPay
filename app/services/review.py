@@ -5,7 +5,13 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Invoice, LedgerEntry, PaymentSubmission, SmsEvent
+from app.models import (
+    AuditLog,
+    Invoice,
+    LedgerEntry,
+    PaymentSubmission,
+    SmsEvent,
+)
 from app.models.enums import InvoiceStatus, SubmissionStatus
 from app.services.balances import (
     _as_utc,
@@ -13,6 +19,7 @@ from app.services.balances import (
     format_poisha,
     set_account_balance,
 )
+from app.services.webhook_delivery import schedule_webhook
 
 
 def record_audit(
@@ -115,6 +122,8 @@ def approve_submission(
         ip=ip,
     )
     db.flush()
+
+    schedule_webhook(db, invoice, merchant="poricroma")
 
 
 def reject_submission(
@@ -237,4 +246,5 @@ def record_manual_payment(
         ip=ip,
     )
     db.flush()
+    schedule_webhook(db, invoice, merchant="poricroma")
     return entry
