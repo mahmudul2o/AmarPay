@@ -3,25 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b5d4b">
+  <meta name="theme-color" content="#1E3A5F">
   <title>{% block title %}AmarPay{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="/">
         <span class="brand-mark">A</span>
         <span class="brand-copy">
           <strong>AmarPay</strong>
-          <small>Personal payments</small>
+          <small>Personal payments · BDT</small>
         </span>
       </a>
-      <span class="header-note">Bangladesh · BDT</span>
+      <span class="header-note">Bangladesh</span>
+      <button class="link-button" id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <span class="theme-icon">🌙</span>
+      </button>
     </div>
   </header>
 
-  <main class="container page">
+  <main class="container page" id="main-content">
     {% block content %}{% endblock %}
   </main>
 
@@ -31,6 +36,36 @@
       <span>Never share your wallet PIN or OTP.</span>
     </div>
   </footer>
-  {% block scripts %}{% endblock %}
+
+  {% block scripts %}
+  <script>
+    (function () {
+      var key = 'amarpay-theme';
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var icon = btn && btn.querySelector('.theme-icon');
+      var saved = localStorage.getItem(key);
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+      function apply(theme) {
+        if (theme === 'dark' || (!theme && prefersDark)) {
+          root.classList.add('dark');
+          if (icon) icon.textContent = '☀️';
+        } else {
+          root.classList.remove('dark');
+          if (icon) icon.textContent = '🌙';
+        }
+      }
+      apply(saved);
+
+      btn.addEventListener('click', function () {
+        var isDark = root.classList.contains('dark');
+        var next = isDark ? 'light' : 'dark';
+        localStorage.setItem(key, next);
+        apply(next);
+      });
+    })();
+  </script>
+  {% endblock %}
 </body>
 </html>

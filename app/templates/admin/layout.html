@@ -1,23 +1,52 @@
 {% extends "base.html" %}
+{% block body_class %}admin-page{% endblock %}
 {% block content %}
 <div class="admin-shell">
-  <nav class="admin-nav" aria-label="Admin">
-    <a class="admin-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="/admin">Dashboard</a>
-    <a class="admin-nav-link {% if active_nav == 'invoices' %}is-active{% endif %}" href="/admin/invoices">Invoices</a>
-    <a class="admin-nav-link {% if active_nav == 'accounts' %}is-active{% endif %}" href="/admin/accounts">Wallets</a>
-    <a class="admin-nav-link {% if active_nav == 'devices' %}is-active{% endif %}" href="/admin/devices">Devices</a>
-    <a class="admin-nav-link {% if active_nav == 'api-keys' %}is-active{% endif %}" href="/admin/api-keys">API keys</a>
-    <a class="admin-nav-link {% if active_nav == 'reviews' %}is-active{% endif %}" href="/admin/reviews">Review</a>
-    <a class="admin-nav-link {% if active_nav == 'sms' %}is-active{% endif %}" href="/admin/sms">SMS events</a>
-    <a class="admin-nav-link {% if active_nav == 'audit' %}is-active{% endif %}" href="/admin/audit">Audit</a>
-    <a class="admin-nav-link {% if active_nav == 'security' %}is-active{% endif %}" href="/admin/security">Security</a>
-    <a class="admin-nav-link {% if active_nav == 'reconciliation' %}is-active{% endif %}" href="/admin/reconciliation">Reconciliation</a>
+  <nav class="admin-nav" aria-label="Admin navigation">
+    <div class="admin-brand">
+      <span class="brand-mark">A</span>
+      <span class="brand-name">AmarPay</span>
+    </div>
+    <a class="admin-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="/admin">
+      <span class="nav-icon">📊</span> Dashboard
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'invoices' %}is-active{% endif %}" href="/admin/invoices">
+      <span class="nav-icon">🧾</span> Invoices
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'accounts' %}is-active{% endif %}" href="/admin/accounts">
+      <span class="nav-icon">🏦</span> Wallets
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'devices' %}is-active{% endif %}" href="/admin/devices">
+      <span class="nav-icon">📱</span> Devices
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'api-keys' %}is-active{% endif %}" href="/admin/api-keys">
+      <span class="nav-icon">🔑</span> API keys
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'reviews' %}is-active{% endif %}" href="/admin/reviews">
+      <span class="nav-icon">⏳</span> Review
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'sms' %}is-active{% endif %}" href="/admin/sms">
+      <span class="nav-icon">💬</span> SMS events
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'audit' %}is-active{% endif %}" href="/admin/audit">
+      <span class="nav-icon">📜</span> Audit
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'security' %}is-active{% endif %}" href="/admin/security">
+      <span class="nav-icon">🔒</span> Security
+    </a>
+    <a class="admin-nav-link {% if active_nav == 'reconciliation' %}is-active{% endif %}" href="/admin/reconciliation">
+      <span class="nav-icon">📈</span> Reconciliation
+    </a>
     <form method="post" action="/admin/logout" class="admin-signout">
       <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-      <button type="submit" class="link-button">Sign out</button>
+      <button type="submit" class="link-button">
+        <span class="nav-icon">🚪</span> Sign out
+      </button>
     </form>
   </nav>
 
-  {% block admin_content %}{% endblock %}
+  <main class="admin-content">
+    {% block admin_content %}{% endblock %}
+  </main>
 </div>
 {% endblock %}
