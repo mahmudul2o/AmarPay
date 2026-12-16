@@ -13,7 +13,7 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-15 | Application stack | Confirmed | Python 3.12+, FastAPI, MySQL 8+, SQLAlchemy 2.0, Alembic. |
 | 2026-12-15 | Companion app | Confirmed | Android (Kotlin + Jetpack Compose), minSdk 30 (Android 11+), target Android 14+ compatibility. iOS cannot read SMS. |
 | 2026-12-15 | Customer flow | Confirmed | Customer chooses wallet, sees payment instructions, pays, then submits the transaction ID. |
-| 2026-12-15 | UI approach | Proposed | Server-rendered Jinja2 + HTMX + Tailwind CSS for the admin and public invoice pages. |
+| 2026-12-15 | UI approach | Proposed | Server-rendered Jinja2 + HTMX + custom CSS for the admin and public invoice pages (Tailwind was dropped to avoid Node.js). |
 | 2026-12-15 | Auto-approval rule | Confirmed | Customer-submitted transaction ID + SMS transaction ID + exact amount must match; otherwise pending/review. |
 | 2026-12-15 | Wallet account type | Confirmed | Personal bKash/Nagad/Rocket/Upay accounts. Provider terms still need review before live use. |
 | 2026-12-15 | Auto-approval limit | Confirmed | No amount limit: every exact match can auto-approve. Keep a kill switch and daily reconciliation. |
@@ -23,4 +23,9 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-15 | Notifications | Open | Email, Telegram, or both. |
 | 2026-12-15 | App distribution | Open | Personal sideloaded APK or Play Store (SMS permission restrictions may prevent approval). |
 | 2026-12-15 | Repository visibility | Deferred | Owner will make it private later. Until then, no secrets, real wallet numbers, SMS samples, or customer data in Git. |
+| 2026-12-16 | Android networking | Confirmed | Built-in `HttpURLConnection` + `org.json`; no OkHttp/Retrofit dependency for a single endpoint. |
+| 2026-12-16 | Android storage | Confirmed | SharedPreferences for configuration and a JSON file queue in app-private storage. Keystore encryption is a hardening item. |
+| 2026-12-16 | Android toolchain | Confirmed | AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, compile SDK 37, minSdk 30. |
+| 2026-12-16 | Local HTTP during setup | Temporary | Cleartext HTTP is allowed for LAN / `adb reverse` testing. Real use must switch to HTTPS. |
+| 2026-12-16 | Parser status | Open | Synthetic bKash/Nagad/Rocket/Upay messages pass; real redacted samples still needed. |
 | 2026-12-15 | Product name | Open | Confirm rights to use “AmarPay”; otherwise rename before public launch. |

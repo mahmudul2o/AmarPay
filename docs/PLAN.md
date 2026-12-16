@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Automatic SMS approval confirmed; Android app and SMS samples needed  
+**Status:** Backend invoice/SMS flow and Android companion app scaffolded; physical-phone test and real SMS samples still needed  
 **Last updated:** 2026-12-15  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -121,12 +121,12 @@ Use a **modular monolith**. No microservices, no message broker for the first ve
 | Database | MySQL 8+, `utf8mb4` |
 | ORM / migrations | SQLAlchemy 2.0 + Alembic |
 | Validation / settings | Pydantic v2 + pydantic-settings |
-| Admin/public UI | Jinja2 + HTMX + Tailwind CSS |
-| Android app | Kotlin + Jetpack Compose + Room + WorkManager + Retrofit/OkHttp |
-| Auth | Argon2, server-side admin sessions, TOTP MFA |
-| Background work | Database-backed outbox + worker |
-| Tests | pytest + httpx; JUnit for Android; Playwright for browser flows |
-| Local environment | Docker Compose for MySQL |
+| Admin/public UI | Jinja2 + HTMX + custom CSS |
+| Android app | Kotlin + Jetpack Compose + WorkManager + HttpURLConnection |
+| Auth | Argon2, server-side admin sessions (MFA planned) |
+| Background work | WorkManager on the phone; MySQL-backed outbox planned for the server |
+| Tests | pytest + httpx; JUnit for Android (browser E2E planned) |
+| Local environment | Direct MySQL install (no Docker) |
 | CI | GitHub Actions: lint, type-check, tests, migration check, secret scan |
 
 ### Android app responsibilities
@@ -134,12 +134,14 @@ Use a **modular monolith**. No microservices, no message broker for the first ve
 - Request SMS permission explicitly and explain why.
 - Receive SMS only from allowlisted wallet sender IDs.
 - Filter on-device; **never upload unrelated personal SMS**.
-- Parse nothing sensitive locally beyond what is needed to decide whether to forward.
-- Send the raw allowlisted message and metadata to the backend over TLS.
-- Queue messages locally when offline and retry with an idempotency key.
-- Store the device token in Android Keystore.
-- Show connection status and last successful sync.
-- Support a “pause forwarding” switch.
+- Forward the raw allowlisted message and metadata to the backend over HTTPS.
+- Keep local parsing out of the app so the server remains the only approver.
+- Queue messages locally when offline and retry with exponential backoff.
+- Store the device token in app-private storage (Android Keystore encryption planned).
+- Show connection status, queue size, and last successful sync.
+- Support an auto-upload pause switch.
+
+The implementation lives in [`android/`](../android/).
 
 The backend re-parses the message. It does not trust client-supplied transaction IDs or amounts.
 
@@ -295,45 +297,46 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ### Phase 1 — Backend foundation
 
-- Scaffold FastAPI, MySQL, SQLAlchemy, Alembic, Docker Compose.
-- Settings, logging, health check, error handling, CI.
-- Admin bootstrap, login, sessions, MFA, CSRF.
-- Base admin layout and dashboard shell.
+- [x] Scaffold FastAPI, SQLAlchemy, Alembic, settings, health check, CI.
+- [x] Initial schema migration written (apply it to MySQL once credentials exist).
+- [ ] Admin bootstrap, login, sessions, MFA, CSRF.
+- [ ] Base admin layout and dashboard shell.
 - **Exit:** backend runs locally; admin login works; CI green.
 
 ### Phase 2 — Invoices and public payment page
 
-- Client and invoice CRUD.
-- BDT amounts in poisha, invoice numbering, due dates.
-- Public invoice page with unguessable token.
-- Payment-account configuration (bKash, Nagad, Rocket, Upay, other).
-- Customer payment submission form (sender number, transaction ID, amount).
-- **Exit:** invoice can be created, shared, and submitted against.
+- [x] Client and invoice creation (CLI).
+- [x] BDT amounts in poisha, invoice numbering, due dates.
+- [x] Public invoice page with an unguessable token.
+- [x] Payment-account configuration (bKash, Nagad, Rocket, Upay, other) via CLI.
+- [x] Customer payment submission form (sender number, transaction ID).
+- **Exit:** met.
 
 ### Phase 3 — Android SMS ingestion
 
-- Kotlin app scaffold, device registration, token storage.
-- SMS permission flow and allowlist filtering.
-- Offline queue and retry.
-- Backend SMS ingest endpoint with authentication, rate limits, idempotency.
-- Parser v1 for bKash with redacted fixtures; then Nagad/Rocket/Upay.
-- **Exit:** test SMS reaches the backend and is parsed correctly; unrelated SMS is ignored.
+- [x] Kotlin app scaffold, device token setup, app-private token storage.
+- [x] SMS permission flow and allowlist filtering.
+- [x] Durable offline queue, WorkManager retry, and inbox backfill.
+- [x] Backend SMS ingest endpoint with authentication and duplicate protection.
+- [~] Parser v1 for bKash, Nagad, Rocket, Upay using synthetic fixtures; real samples pending.
+- [ ] Verify forwarding on a physical phone.
+- **Exit:** not met until a real test SMS reaches the backend and unrelated SMS is ignored.
 
 ### Phase 4 — Matching and automatic approval
 
-- Matching engine with exact transaction ID + amount + sender checks.
-- Transactional auto-approval, ledger entry, receipt, notification.
-- Review queue for ambiguous/failed matches.
-- Duplicate, replay, mismatch, and spoof-resistance tests.
-- Admin views: SMS events, unmatched events, review queue, audit log.
-- **Exit:** simulated end-to-end invoice → SMS → auto-approved receipt works.
+- [x] Matching engine with exact transaction ID + amount + sender checks.
+- [~] Transactional auto-approval and ledger entry; receipts and notifications pending.
+- [~] Review status for ambiguous/failed matches; admin review UI pending.
+- [x] Duplicate, replay, and mismatch tests.
+- [ ] Admin views: SMS events, unmatched events, review queue, audit log.
+- **Exit:** simulated end-to-end invoice → SMS → auto-approved flow verified over HTTP; receipt delivery pending.
 
 ### Phase 5 — Hardening and live pilot
 
-- Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
-- Daily reconciliation report.
-- Auto-approval threshold and kill switch.
-- Small live pilot with one client and a low amount.
+- [ ] Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
+- [ ] Daily reconciliation report.
+- [x] Auto-approval kill switch (`AUTO_APPROVE`).
+- [ ] Small live pilot with one client and a low amount.
 - **Exit:** live checklist signed off; rollback documented.
 
 ### Phase 6 — Optional provider integration
@@ -359,9 +362,10 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ## 10. Immediate next steps
 
-1. Build the FastAPI/MySQL backend foundation and invoice/payment-method pages.
-2. Build the Android 11+ companion app with device registration and SMS forwarding.
-3. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay.
-4. Add parser fixtures and matching tests.
-5. Test with simulated SMS before enabling real auto-approval.
-6. Make the GitHub repository private before adding real account details.
+1. Connect the phone, install the debug APK, and verify forwarding with a small self-payment.
+2. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay.
+3. Add parser fixtures and matching tests from those samples.
+4. Create the MySQL database/user and apply `alembic upgrade head` there.
+5. Build admin login/dashboard, the review queue, receipts, and notifications.
+6. Add daily reconciliation before enabling real auto-approval.
+7. Make the GitHub repository private before adding real account details.

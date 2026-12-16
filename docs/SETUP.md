@@ -2,39 +2,25 @@
 
 The project is deliberately small: **FastAPI + MySQL + server-rendered pages**, and an **Android app** for SMS forwarding. No Docker, Redis, Node.js, or background service is required.
 
-## Already available on this machine
+## Verified on this machine
 
-- Python 3.14
-- MySQL client and server
-- Git
-- `adb`
+- Python 3.14 with `venv` support
+- MySQL client and server (database credentials still need to be created)
+- Git and `adb` (`/usr/bin/adb`)
+- Android Studio with its bundled JDK 25
+- Android SDK Platform 37 and Build-Tools 36.0.0
+- KVM available for the emulator, although a physical phone is preferred for SMS testing
 
-## Needed now — backend
+---
 
-### 1. Python virtual-environment support
+## Backend
 
-The `python3 -m venv` command currently fails because the venv package is missing. On Ubuntu/Debian:
-
-```bash
-sudo apt update
-sudo apt install python3.14-venv
-```
-
-If that exact package is unavailable, install the matching venv package for the installed Python version (`python3-venv` is the usual fallback).
-
-After it is installed, I will create `.venv` and install the project dependencies. You do not need to install FastAPI, SQLAlchemy, or pytest manually.
-
-Planned commands:
+### 1. Python environment
 
 ```bash
 cd /home/mahmudul/Desktop/Payment
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-cp .env.example .env
-# edit DATABASE_URL in .env — never commit .env
-.venv/bin/alembic upgrade head
-.venv/bin/python -m app.cli seed-demo
-.venv/bin/uvicorn app.main:app --reload
 ```
 
 ### 2. MySQL database and user
@@ -57,52 +43,136 @@ FLUSH PRIVILEGES;
 EXIT;
 ```
 
-Then create a local `.env` from `.env.example` and put the same password in `DATABASE_URL`. `.env` is ignored by Git.
+Then copy the example environment file and put the same password in `DATABASE_URL`. `.env` is ignored by Git.
 
-### 3. Nothing else is required
+```bash
+cp .env.example .env
+# edit DATABASE_URL, SECRET_KEY, and BASE_URL
+```
 
-- **No Docker:** MySQL is installed directly.
-- **No Redis:** reminders and notifications will use a MySQL-backed outbox/worker.
-- **No Node.js:** the admin and invoice pages are server-rendered with Jinja2 + HTMX.
-- **No domain or HTTPS yet:** local testing can use `http://127.0.0.1:8000`.
+### 3. Schema, demo data, and server
 
-## Needed next — Android app
+```bash
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.cli seed-demo
+.venv/bin/uvicorn app.main:app --reload
+```
 
-Install **Android Studio** (it includes the JDK and Android SDK):
+Open <http://127.0.0.1:8000>.
 
-- Android SDK Platform 35
-- Android SDK Build-Tools 35
-- Android SDK Platform-Tools
-- An emulator is optional; a physical Android phone is better for SMS testing
+### 4. Checks
 
-On the phone:
+```bash
+.venv/bin/python -m pytest -q
+```
+
+The test suite uses in-memory SQLite; production stays on MySQL. The HTTP smoke test can also run on SQLite with `DATABASE_URL=sqlite:///./dev.db`.
+
+### 5. Create a device token and an invoice
+
+```bash
+.venv/bin/python -m app.cli create-device --name "Owner phone"
+.venv/bin/python -m app.cli create-invoice \
+  --client "Client name" \
+  --description "Design work" \
+  --amount 1500
+.venv/bin/python -m app.cli list-invoices
+```
+
+The device token is printed once and stored hashed on the server. Put it in the Android app; do not commit it.
+
+---
+
+## Android app
+
+### 1. Build
+
+```bash
+cd /home/mahmudul/Desktop/Payment/android
+export JAVA_HOME="$HOME/Downloads/android-studio-rabbit3-linux (1)/android-studio/jbr"
+export ANDROID_HOME="$HOME/Android/Sdk"
+./gradlew :app:assembleDebug
+```
+
+Toolchain: Gradle 9.6.0 (wrapper), Android Gradle Plugin 9.5.3, Kotlin 2.2.10 (built into AGP), compile SDK 37, `minSdk 30`, target SDK 37.
+
+The debug APK is generated at:
+
+```text
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Run unit tests and lint:
+
+```bash
+./gradlew :app:testDebugUnitTest :app:lintDebug
+```
+
+### 2. Phone setup
 
 1. Enable Developer Options.
 2. Enable USB debugging.
-3. Connect it by USB and authorize the computer.
+3. Enable **Install via USB** (required on MIUI/HyperOS; otherwise `adb install` fails with `INSTALL_FAILED_USER_RESTRICTED`).
+4. Connect it by USB and authorize the computer.
+5. Check that the phone is listed as `device` (not `unauthorized`):
 
-For local testing, the phone can reach the laptop backend without a LAN IP or HTTPS:
+```bash
+adb devices -l
+```
+
+Install:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 3. Point the app at the local server
+
+Over USB, `adb reverse` is the simplest and does not expose the server to the LAN:
 
 ```bash
 adb reverse tcp:8000 tcp:8000
 ```
 
-Then the app’s backend URL can be `http://127.0.0.1:8000`.
+Then set the server URL in the app to `http://127.0.0.1:8000`.
+
+Without `adb reverse`, use the laptop's LAN address, for example `http://192.168.0.10:8000`, and run uvicorn with `--host 0.0.0.0`.
+
+### 4. Configure and test
+
+1. Paste the server URL and the device token.
+2. Press **Test connection**.
+3. Press **Allow SMS access** and grant receive/read SMS.
+4. Keep the default allowlist (`bkash, nagad, rocket, upay`) or add the short codes your wallet uses.
+5. Send a small real payment to your own wallet with a separate phone.
+6. Confirm the invoice page shows the result.
+
+The **Scan recent SMS** button imports older allowlisted wallet messages. **Upload now** retries the queue manually; automatic uploads run when the phone is online.
+
+### 5. Distribution and battery notes
+
+- The app is meant to be sideloaded; Google Play restricts SMS permissions.
+- On phones with aggressive battery management, disable battery optimization for this app so background uploads are not delayed.
+- Do not install the app on a phone shared with other people.
+- Cleartext HTTP is currently allowed for local testing. Before real use, put the server behind HTTPS and use an `https://` URL.
+- The token is stored in app-private storage. Android Keystore encryption is a planned hardening item.
+
+---
 
 ## Optional later
 
 - SMTP account or Telegram bot for notifications
 - A domain and HTTPS for production
-- A licensed merchant/aggregator account if we later add API/webhook confirmation
+- A licensed merchant/aggregator account if API/webhook confirmation is added
 
-## After installation
+## Before accepting real money
 
-Tell me when Python venv support, the MySQL database, and Android Studio are ready. I will:
-
-1. create `.venv` and install dependencies;
-2. run the schema migration;
-3. run the backend tests;
-4. start the server and smoke-test the invoice/payment flow;
-5. scaffold and build the Android 11+ app.
+- Make the GitHub repository private.
+- Use HTTPS and a strong `SECRET_KEY`.
+- Replace demo wallet numbers with real ones through the CLI; never commit them.
+- Add redacted real SMS fixtures for each wallet and verify the parser.
+- Reconcile auto-approved invoices against the wallet statement daily.
+- Confirm that using personal wallet accounts for these payments follows provider terms.
+- Keep the auto-approval kill switch and review queue working.
 
 Do not send passwords, device tokens, real wallet numbers, or real SMS contents in chat. Put secrets in `.env` locally.

@@ -1,6 +1,6 @@
 # AmarPay (working title)
 
-Personal payment automation system. **Status: backend scaffold — invoice flow and SMS matching tested; Android app next.**
+Personal payment automation system. **Status: backend and Android companion app verified end-to-end on an emulator; physical-phone installation and real SMS fixtures are still pending.**
 
 > **Naming note:** “AmarPay” is also the name of an existing payment service. This is a working title only until naming rights are confirmed. This project must not imply affiliation with, or impersonate, any existing provider.
 
@@ -43,16 +43,53 @@ Implemented:
 - Local CLI for demo data, devices, wallets, and invoices.
 - Tests for parsing, invoice flow, exact matching, mismatches, and duplicates.
 
-Not built yet:
+## Android companion app
 
-- Admin login/dashboard (currently CLI-managed).
-- Android companion app.
-- Receipts, notifications, and daily reconciliation.
-- Real SMS parser fixtures — redacted samples are still needed.
+Implemented in [`android/`](android/):
+
+- Kotlin + Jetpack Compose UI with connection status, queue count, and last server result.
+- Runtime SMS permission flow for Android 11+ (`minSdk 30`).
+- Allowlisted sender filtering on the phone (`bkash, nagad, rocket, upay` by default, editable).
+- Durable on-device queue; unrelated SMS is never queued or uploaded.
+- WorkManager upload with network constraint and exponential retry.
+- Device-token authentication against `POST /api/v1/sms/events`.
+- Optional inbox backfill for payments received before setup.
+- Auto-upload pause switch and a "Test connection" action.
+
+The phone does **not** mark invoices paid. It forwards the raw message; the backend parses it and makes the approval decision.
+
+### Verified so far
+
+- Backend test suite and Ruff checks pass.
+- Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
+- Android unit tests (4) and `lintDebug` pass; the debug APK builds.
+- Emulator end-to-end test on Android 37: a simulated `bKash` SMS was queued by the app, uploaded over `adb reverse`, matched by the backend, and the invoice was auto-approved.
+- Physical Xiaomi/Android 14 phone detected over ADB; installation is waiting on the phone's “Install via USB” developer setting.
+
+Build and install:
+
+```bash
+cd android
+export JAVA_HOME="$HOME/Downloads/android-studio-rabbit3-linux (1)/android-studio/jbr"
+export ANDROID_HOME="$HOME/Android/Sdk"
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Full setup, including `adb reverse` for a USB-connected phone, is in [docs/SETUP.md](docs/SETUP.md).
+
+## Current limitations
+
+- No admin login/dashboard yet; invoices and devices are managed with the CLI.
+- No receipts, notifications, or daily reconciliation yet.
+- Real SMS parser fixtures are still needed; the current parser passes synthetic bKash/Nagad/Rocket/Upay-style messages.
+- The app allows cleartext HTTP for local testing. Use HTTPS before forwarding real SMS.
+- The device token is stored in app-private storage; Android Keystore encryption is a hardening item.
+- SMS approval is a signal, not proof. Keep daily wallet reconciliation.
 
 ## Local development
 
-Full requirements are in [docs/SETUP.md](docs/SETUP.md). The intended commands after installing Python venv support and creating the MySQL database are:
+Full requirements are in [docs/SETUP.md](docs/SETUP.md). After creating the MySQL database:
 
 ```bash
 python3 -m venv .venv
@@ -63,6 +100,14 @@ cp .env.example .env
 .venv/bin/python -m app.cli seed-demo
 .venv/bin/uvicorn app.main:app --reload
 ```
+
+Run the backend checks:
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+The app also runs against SQLite for local tests (`DATABASE_URL=sqlite:///./amarpay.db`), which is how the test suite and HTTP smoke test run.
 
 No Docker, Redis, or Node.js is required.
 
