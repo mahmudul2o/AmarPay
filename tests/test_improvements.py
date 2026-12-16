@@ -227,6 +227,17 @@ def test_reconciliation_page_renders(client, db):
     assert "Daily wallet reconciliation" in response.text
 
 
+def test_reconciliation_date_filter_is_used(client, db):
+    _make_admin(db)
+    _login(client)
+
+    response = client.get("/admin/reconciliation?view_date=2026-12-15")
+
+    assert response.status_code == 200
+    assert "2026-12-15" in response.text
+    assert 'name="view_date"' in response.text
+
+
 def test_amount_tolerance_can_be_set_from_the_dashboard(client, db):
     _make_admin(db)
     _login(client)

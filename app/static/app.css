@@ -26,7 +26,7 @@
 
 /* Dark mode */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     --color-background: #0B1120;
     --color-foreground: #F1F5F9;
     --color-card: #111827;
@@ -443,7 +443,9 @@ p { margin: 0 0 12px 0; }
   gap: 8px;
 }
 
-.nav-icon { font-size: 14px; width: 18px; text-align: center; }
+.icon { width: 18px; height: 18px; display: inline-block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; vertical-align: middle; }
+.icon-sm { width: 14px; height: 14px; }
+.icon-lg { width: 24px; height: 24px; }
 
 /* Admin heading */
 .admin-heading {
