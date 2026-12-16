@@ -1,0 +1,9 @@
+# Local Android build configuration and outputs
+local.properties
+.gradle/
+.kotlin/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/

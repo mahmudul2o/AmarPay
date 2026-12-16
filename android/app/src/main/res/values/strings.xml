@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AmarPay Companion</string>
+
+    <string name="setup_intro">This app forwards wallet transaction SMS to your own AmarPay server. The server decides whether an invoice is paid.</string>
+    <string name="field_server">Server URL</string>
+    <string name="field_server_hint">https://pay.example.com</string>
+    <string name="field_token">Device token</string>
+    <string name="field_token_hint">Paste the token from create-device</string>
+    <string name="field_allowlist">Wallet sender IDs</string>
+    <string name="field_allowlist_hint">bkash, nagad, rocket, upay</string>
+    <string name="action_save">Save settings</string>
+    <string name="action_test">Test connection</string>
+    <string name="action_upload">Upload now</string>
+    <string name="action_scan">Scan recent SMS</string>
+    <string name="action_grant">Allow SMS access</string>
+
+    <string name="section_connection">Connection</string>
+    <string name="section_permissions">SMS access</string>
+    <string name="section_queue">Upload queue</string>
+    <string name="section_help">How it works</string>
+
+    <string name="sms_access_help">The app reads only messages from the senders listed below. Without SMS access it cannot forward transaction messages.</string>
+    <string name="allowlist_hint_short">Used to filter incoming SMS on this phone. The server checks the message again.</string>
+    <string name="scan_help">Scanning imports old wallet SMS so payments received before setup are not missed. It needs read access to the inbox.</string>
+    <string name="status_last_upload">Last upload: %1$s</string>
+
+    <string name="status_configured">Connected to %1$s</string>
+    <string name="status_not_configured">Not configured yet</string>
+    <string name="status_permission_granted">SMS permission granted</string>
+    <string name="status_permission_missing">SMS permission missing</string>
+    <string name="status_queue_empty">Nothing waiting to upload</string>
+    <plurals name="status_queue_count">
+        <item quantity="one">%1$d SMS waiting to upload</item>
+        <item quantity="other">%1$d SMS waiting to upload</item>
+    </plurals>
+    <string name="status_last_result">Last result: %1$s</string>
+    <string name="status_never_uploaded">No uploads yet</string>
+
+    <string name="auto_upload">Upload automatically when online</string>
+    <string name="auto_upload_help">When off, SMS stays in the queue until you press Upload now.</string>
+
+    <string name="help_text">Payments are approved only when the wallet SMS transaction ID, amount, provider, and sender match the invoice exactly. Never share this phone or its token. Check the wallet statement daily.</string>
+
+    <string name="notice_saved">Settings saved.</string>
+    <plurals name="notice_scan_done">
+        <item quantity="one">Queued %1$d new SMS.</item>
+        <item quantity="other">Queued %1$d new SMS.</item>
+    </plurals>
+    <string name="notice_upload_started">Upload started.</string>
+    <string name="notice_server_unreachable">Could not reach the server. Check the URL and your connection.</string>
+    <string name="notice_server_ok">Server reachable.</string>
+    <string name="notice_invalid_server">Enter a full http:// or https:// server URL and a device token first.</string>
+    <string name="notice_read_sms_needed">Allow SMS access before scanning the inbox.</string>
+
+    <string name="notification_channel">Upload problems</string>
+    <string name="notification_title">SMS upload failed</string>
+</resources>
