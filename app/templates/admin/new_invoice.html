@@ -53,6 +53,13 @@
       </label>
     </div>
 
+    <label class="field">
+      <span>Redirect URL (optional)</span>
+      <input type="url" name="redirect_url" value="{{ form.redirect_url or '' }}" maxlength="500"
+             placeholder="https://example.com/payment-result">
+      <small class="field-hint">After the payment is confirmed or the 15-minute window expires, send the customer here with <code>?status=paid|cancelled&amp;invoice=…</code>.</small>
+    </label>
+
     <div class="form-actions">
       <button type="submit" class="primary-button inline">Create invoice</button>
       <a class="secondary-button" href="/admin/invoices">Cancel</a>

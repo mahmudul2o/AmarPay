@@ -2,7 +2,7 @@
 {% from "_payment_parts.html" import gateway_header, invoice_summary, provider_name, t %}
 {% block title %}রিসিট {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
-{{ gateway_header(subtitle_bn="পেমেন্ট নিশ্চিতকরণ", subtitle_en="Payment confirmation") }}
+{{ gateway_header(subtitle_bn="পেমেন্ট নিশ্চিতকরণ", subtitle_en="Payment confirmation", show_timer=False) }}
 {{ invoice_summary(invoice) }}
 
 <div class="gateway-content">

@@ -40,6 +40,8 @@
       <div><dt>Client email</dt><dd>{{ invoice.client_email or '—' }}</dd></div>
       <div><dt>Client phone</dt><dd>{{ invoice.client_phone or '—' }}</dd></div>
       <div><dt>Public link</dt><dd class="break"><a href="/i/{{ invoice.public_token }}">/i/{{ invoice.public_token }}</a></dd></div>
+      <div><dt>Redirect URL</dt><dd class="break">{{ invoice.redirect_url or '—' }}</dd></div>
+      {% if invoice.payment_expires_at %}<div><dt>Payment window ends</dt><dd>{{ invoice.payment_expires_at|dt }}</dd></div>{% endif %}
     </dl>
     {% if invoice.notes %}<p class="panel-note">{{ invoice.notes }}</p>{% endif %}
     {% if invoice.status not in ['paid', 'cancelled'] %}

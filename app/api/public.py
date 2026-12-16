@@ -40,6 +40,12 @@ def _invoice_payload(invoice: Invoice) -> dict:
         "notes": invoice.notes,
         "issue_date": invoice.issue_date.isoformat(),
         "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+        "redirect_url": invoice.redirect_url,
+        "payment_expires_at": (
+            invoice.payment_expires_at.isoformat()
+            if invoice.payment_expires_at
+            else None
+        ),
         "pay_url": f"{base}/i/{invoice.public_token}",
         "receipt_url": f"{base}/i/{invoice.public_token}/receipt",
         "created_at": invoice.created_at.isoformat() if invoice.created_at else None,
@@ -104,16 +110,20 @@ def create_invoice_endpoint(
         if existing is not None:
             return JSONResponse(_invoice_payload(existing), status_code=200)
 
-    invoice = create_invoice(
-        db,
-        client_name=payload.client_name,
-        description=payload.description,
-        amount_poisha=amount_poisha,
-        client_email=payload.client_email.strip() if payload.client_email else None,
-        client_phone=payload.client_phone.strip() if payload.client_phone else None,
-        due_date=payload.due_date,
-        notes=payload.notes.strip() if payload.notes else None,
-    )
+    try:
+        invoice = create_invoice(
+            db,
+            client_name=payload.client_name,
+            description=payload.description,
+            amount_poisha=amount_poisha,
+            client_email=payload.client_email.strip() if payload.client_email else None,
+            client_phone=payload.client_phone.strip() if payload.client_phone else None,
+            due_date=payload.due_date,
+            notes=payload.notes.strip() if payload.notes else None,
+            redirect_url=payload.redirect_url,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     invoice.external_id = external_id
 
     record_audit(

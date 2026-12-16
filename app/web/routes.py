@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -14,12 +14,15 @@ from app.core.security import (
     normalize_transaction_id,
 )
 from app.db.session import get_db
-from app.models import LedgerEntry, PaymentAccount, PaymentSubmission
+from app.models import Invoice, LedgerEntry, PaymentAccount, PaymentSubmission
 from app.models.enums import InvoiceStatus, SubmissionStatus
 from app.services.invoices import (
+    build_redirect_url,
+    expire_invoice_if_due,
     get_active_accounts,
     get_invoice_by_token,
     get_latest_submission,
+    start_payment_window,
 )
 from app.services.matching import match_submission
 from app.web.templating import templates
@@ -56,6 +59,63 @@ def _render_not_found(request: Request):
     )
 
 
+def _deadline_value(invoice: Invoice | None) -> datetime | None:
+    if invoice is None or invoice.payment_expires_at is None:
+        return None
+    value = invoice.payment_expires_at
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _deadline_ms(invoice: Invoice | None) -> int | None:
+    value = _deadline_value(invoice)
+    if value is None:
+        return None
+    return int(value.timestamp() * 1000)
+
+
+def _remaining_seconds(invoice: Invoice | None) -> int | None:
+    value = _deadline_value(invoice)
+    if value is None:
+        return None
+    delta = (value - datetime.now(timezone.utc)).total_seconds()
+    return max(0, int(delta + 0.999))
+
+
+def _refresh_payment_window(db: Session, invoice: Invoice) -> None:
+    """Start the 15-minute payment window, mark overdue, or expire the invoice."""
+
+    now = datetime.now(timezone.utc)
+    changed = False
+    if invoice.status in {InvoiceStatus.DRAFT.value, InvoiceStatus.SENT.value}:
+        invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+        changed = True
+    if (
+        invoice.due_date
+        and invoice.due_date < date.today()
+        and invoice.status == InvoiceStatus.AWAITING_PAYMENT.value
+    ):
+        invoice.status = InvoiceStatus.OVERDUE.value
+        changed = True
+    if invoice.status in {InvoiceStatus.AWAITING_PAYMENT.value, InvoiceStatus.OVERDUE.value}:
+        if invoice.payment_expires_at is None:
+            start_payment_window(invoice, now=now)
+            changed = True
+        if expire_invoice_if_due(db, invoice, now=now):
+            changed = True
+    if changed:
+        db.commit()
+        db.refresh(invoice)
+
+
+def _terminal_redirect(invoice: Invoice) -> RedirectResponse:
+    target = build_redirect_url(invoice)
+    if not target:
+        target = f"/i/{invoice.public_token}"
+    return RedirectResponse(url=target, status_code=303)
+
+
 @router.get("/")
 def landing(request: Request):
     return templates.TemplateResponse(
@@ -76,17 +136,15 @@ def view_invoice(
     if invoice is None:
         return _render_not_found(request)
 
-    if invoice.status in {InvoiceStatus.DRAFT.value, InvoiceStatus.SENT.value}:
-        invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
-        db.commit()
+    _refresh_payment_window(db, invoice)
 
-    if (
-        invoice.due_date
-        and invoice.due_date < date.today()
-        and invoice.status == InvoiceStatus.AWAITING_PAYMENT.value
-    ):
-        invoice.status = InvoiceStatus.OVERDUE.value
-        db.commit()
+    if invoice.status in {
+        InvoiceStatus.PAID.value,
+        InvoiceStatus.CANCELLED.value,
+    }:
+        target = build_redirect_url(invoice)
+        if target:
+            return RedirectResponse(url=target, status_code=303)
 
     context = {
         "request": request,
@@ -94,6 +152,8 @@ def view_invoice(
         "accounts": get_active_accounts(db),
         "latest_submission": get_latest_submission(db, invoice.id),
         "just_submitted": bool(submitted),
+        "deadline_ms": _deadline_ms(invoice),
+        "remaining_seconds": _remaining_seconds(invoice),
     }
     return templates.TemplateResponse(request=request, name="invoice.html", context=context)
 
@@ -107,10 +167,15 @@ def invoice_status(token: str, db: Session = Depends(get_db)):
             status_code=404,
             headers={"Cache-Control": "no-store"},
         )
-    return JSONResponse(
-        {"status": invoice.status},
-        headers={"Cache-Control": "no-store"},
-    )
+    if expire_invoice_if_due(db, invoice):
+        db.commit()
+        db.refresh(invoice)
+    payload: dict[str, str] = {"status": invoice.status}
+    if invoice.status in {InvoiceStatus.PAID.value, InvoiceStatus.CANCELLED.value}:
+        target = build_redirect_url(invoice)
+        if target:
+            payload["redirect_url"] = target
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/i/{token}/receipt")
@@ -147,6 +212,8 @@ def view_receipt(
         "submission": submission,
         "account": submission.payment_account if submission else None,
         "paid_at": charge.created_at if charge else invoice.updated_at,
+        "deadline_ms": None,
+        "remaining_seconds": None,
     }
     return templates.TemplateResponse(request=request, name="receipt.html", context=context)
 
@@ -166,8 +233,10 @@ def payment_page(
     if account is None or not account.active:
         return _render_not_found(request)
 
+    _refresh_payment_window(db, invoice)
+
     if invoice.status in {InvoiceStatus.PAID.value, InvoiceStatus.CANCELLED.value}:
-        return RedirectResponse(url=f"/i/{invoice.public_token}", status_code=303)
+        return _terminal_redirect(invoice)
 
     context = {
         "request": request,
@@ -175,6 +244,8 @@ def payment_page(
         "account": account,
         "form": {"sender_number": "", "transaction_id": ""},
         "error": None,
+        "deadline_ms": _deadline_ms(invoice),
+        "remaining_seconds": _remaining_seconds(invoice),
     }
     return templates.TemplateResponse(request=request, name="pay.html", context=context)
 
@@ -203,22 +274,10 @@ def submit_payment(
     if account is None or not account.active:
         return _render_not_found(request)
 
-    if invoice.status == InvoiceStatus.PAID.value:
-        return RedirectResponse(url=f"/i/{invoice.public_token}", status_code=303)
+    _refresh_payment_window(db, invoice)
 
-    if invoice.status == InvoiceStatus.CANCELLED.value:
-        return templates.TemplateResponse(
-            request=request,
-            name="pay.html",
-            context={
-                "request": request,
-                "invoice": invoice,
-                "account": account,
-                "form": {"sender_number": sender_number, "transaction_id": transaction_id},
-                "error": "This invoice is cancelled and cannot receive a payment.",
-            },
-            status_code=400,
-        )
+    if invoice.status in {InvoiceStatus.PAID.value, InvoiceStatus.CANCELLED.value}:
+        return _terminal_redirect(invoice)
 
     try:
         # The public form only asks for the TrxID. A sender number is still
@@ -235,6 +294,8 @@ def submit_payment(
                 "account": account,
                 "form": {"sender_number": sender_number, "transaction_id": transaction_id},
                 "error": str(exc),
+                "deadline_ms": _deadline_ms(invoice),
+                "remaining_seconds": _remaining_seconds(invoice),
             },
             status_code=400,
         )
@@ -255,6 +316,8 @@ def submit_payment(
                 "account": account,
                 "form": {"sender_number": sender, "transaction_id": trx},
                 "error": "This transaction ID was already submitted for this wallet.",
+                "deadline_ms": _deadline_ms(invoice),
+                "remaining_seconds": _remaining_seconds(invoice),
             },
             status_code=400,
         )
@@ -284,6 +347,8 @@ def submit_payment(
                 "account": account,
                 "form": {"sender_number": sender, "transaction_id": trx},
                 "error": "This transaction ID was already submitted. Please check it and try again.",
+                "deadline_ms": _deadline_ms(invoice),
+                "remaining_seconds": _remaining_seconds(invoice),
             },
             status_code=400,
         )

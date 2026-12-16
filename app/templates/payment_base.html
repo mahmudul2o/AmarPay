@@ -7,7 +7,11 @@
   <title>{% block title %}AmarPay পেমেন্ট গেটওয়ে{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='invoice.css') }}">
 </head>
-<body class="payment-body" data-invoice-token="{{ invoice.public_token if invoice is defined and invoice else '' }}">
+<body class="payment-body"
+      data-invoice-token="{{ invoice.public_token if invoice is defined and invoice else '' }}"
+      data-invoice-status="{{ invoice.status if invoice is defined and invoice else '' }}"
+      data-deadline="{{ deadline_ms if deadline_ms is defined and deadline_ms else '' }}"
+      data-remaining-seconds="{{ remaining_seconds if remaining_seconds is defined and remaining_seconds is not none else '' }}">
   <main class="payment-shell">
     {% block payment_content %}{% endblock %}
   </main>

@@ -16,7 +16,7 @@
 {%- endif -%}
 {%- endmacro %}
 
-{% macro gateway_header(subtitle_bn="নিরাপদ ও সহজ পেমেন্ট", subtitle_en="Simple & secure payments") %}
+{% macro gateway_header(subtitle_bn="নিরাপদ ও সহজ পেমেন্ট", subtitle_en="Simple & secure payments", show_timer=True) %}
 <header class="gateway-header">
   <div class="gateway-grid-overlay" aria-hidden="true"></div>
   <div class="gateway-header-row">
@@ -43,10 +43,12 @@
     </div>
 
     <div class="gateway-header-tools">
+      {% if show_timer %}
       <div class="gateway-timer" role="timer">
         <span class="gateway-timer-dot" aria-hidden="true"></span>
         <span id="countdownTimer">১৫:০০</span>
       </div>
+      {% endif %}
 
       <button
         type="button"

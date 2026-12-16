@@ -42,6 +42,7 @@ from app.services.invoices import (
     add_payment_account,
     create_device,
     create_invoice,
+    expire_stale_invoices,
     parse_amount,
     rotate_device_token,
 )
@@ -1015,6 +1016,8 @@ def dashboard(
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    if expire_stale_invoices(db):
+        db.commit()
     outstanding = db.scalar(
         select(func.coalesce(func.sum(Invoice.amount_poisha), 0)).where(
             Invoice.status.in_(OPEN_STATUSES)
@@ -1248,6 +1251,7 @@ def create_invoice_action(
     client_phone: str = Form(""),
     due_date: str = Form(""),
     notes: str = Form(""),
+    redirect_url: str = Form(""),
     csrf_token: str = Form(""),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -1263,6 +1267,7 @@ def create_invoice_action(
         "client_phone": client_phone,
         "due_date": due_date,
         "notes": notes,
+        "redirect_url": redirect_url,
     }
 
     def render_error(message: str):
@@ -1292,16 +1297,20 @@ def create_invoice_action(
         except ValueError:
             return render_error("Use YYYY-MM-DD for the due date.")
 
-    invoice = create_invoice(
-        db,
-        client_name=client_name,
-        description=description,
-        amount_poisha=amount_poisha,
-        client_email=client_email.strip() or None,
-        client_phone=client_phone.strip() or None,
-        due_date=parsed_due_date,
-        notes=notes.strip() or None,
-    )
+    try:
+        invoice = create_invoice(
+            db,
+            client_name=client_name,
+            description=description,
+            amount_poisha=amount_poisha,
+            client_email=client_email.strip() or None,
+            client_phone=client_phone.strip() or None,
+            due_date=parsed_due_date,
+            notes=notes.strip() or None,
+            redirect_url=redirect_url.strip() or None,
+        )
+    except ValueError as exc:
+        return render_error(str(exc))
     record_audit(
         db,
         actor=admin.email,

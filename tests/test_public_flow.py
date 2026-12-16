@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlsplit
+
 from sqlalchemy import func, select
 
 from app.models import Invoice, LedgerEntry, PaymentSubmission, SmsEvent
@@ -250,3 +253,122 @@ def test_invoice_page_defaults_to_bangla_with_timer_and_language_toggle(
     assert 'id="langToggleBtn"' in response.text
     assert "মোবাইল ব্যাংকিং বেছে নিন" in response.text
     assert "invoice.js" in response.text
+
+
+def _as_utc(value):
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def test_invoice_first_view_starts_15_minute_window(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+
+    response = client.get(f"/i/{invoice.public_token}")
+
+    assert response.status_code == 200
+    assert 'data-remaining-seconds="' in response.text
+    db.expire_all()
+    refreshed = db.get(Invoice, invoice.id)
+    assert refreshed.status == InvoiceStatus.AWAITING_PAYMENT.value
+    assert refreshed.payment_expires_at is not None
+    remaining = (
+        _as_utc(refreshed.payment_expires_at) - datetime.now(timezone.utc)
+    ).total_seconds()
+    assert 14 * 60 < remaining <= 15 * 60
+
+
+def test_expired_unpaid_invoice_is_cancelled_and_redirected(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    invoice.payment_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    invoice.redirect_url = "https://example.com/result?order=42"
+    db.commit()
+
+    response = client.get(f"/i/{invoice.public_token}", follow_redirects=False)
+
+    assert response.status_code == 303
+    location = response.headers["location"]
+    parts = urlsplit(location)
+    assert parts.scheme == "https" and parts.netloc == "example.com"
+    assert parts.path == "/result"
+    query = parse_qs(parts.query)
+    assert query["order"] == ["42"]
+    assert query["status"] == ["cancelled"]
+    assert query["invoice"] == [invoice.invoice_number]
+
+    db.expire_all()
+    refreshed = db.get(Invoice, invoice.id)
+    assert refreshed.status == InvoiceStatus.CANCELLED.value
+
+
+def test_expired_unpaid_status_endpoint_returns_redirect(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    invoice.payment_expires_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+    invoice.redirect_url = "https://example.com/result"
+    db.commit()
+
+    response = client.get(f"/i/{invoice.public_token}/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == InvoiceStatus.CANCELLED.value
+    assert "status=cancelled" in body["redirect_url"]
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.CANCELLED.value
+
+
+def test_submitted_payment_is_not_cancelled_and_hides_timer(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAYMENT_SUBMITTED.value
+    invoice.payment_expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db.commit()
+
+    response = client.get(f"/i/{invoice.public_token}")
+
+    assert response.status_code == 200
+    assert 'id="countdownTimer"' not in response.text
+    assert 'id="langToggleBtn"' in response.text
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.PAYMENT_SUBMITTED.value
+
+
+def test_paid_invoice_redirects_with_paid_status(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAID.value
+    invoice.redirect_url = "https://example.com/result"
+    db.commit()
+
+    response = client.get(f"/i/{invoice.public_token}", follow_redirects=False)
+
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("https://example.com/result?")
+    query = parse_qs(urlsplit(location).query)
+    assert query["status"] == ["paid"]
+    assert query["invoice"] == [invoice.invoice_number]
+
+    status_response = client.get(f"/i/{invoice.public_token}/status")
+    assert status_response.json()["redirect_url"] == location
+
+
+def test_submitting_after_the_window_is_rejected(client, db, invoice_bundle):
+    invoice, account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    invoice.payment_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    invoice.redirect_url = "https://example.com/result"
+    db.commit()
+
+    response = client.post(
+        f"/i/{invoice.public_token}/pay/{account.id}",
+        data={"transaction_id": "LATE12345"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("https://example.com/result?")
+    assert "status=cancelled" in response.headers["location"]
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.CANCELLED.value
+    assert db.scalar(select(PaymentSubmission)) is None

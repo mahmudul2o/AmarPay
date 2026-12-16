@@ -139,7 +139,10 @@ def reject_submission(
     submission.review_note = note or "Rejected by the owner."
 
     if invoice.status not in {InvoiceStatus.PAID.value, InvoiceStatus.CANCELLED.value}:
+        from app.services.invoices import PAYMENT_WINDOW
+
         invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+        invoice.payment_expires_at = datetime.now(timezone.utc) + PAYMENT_WINDOW
 
     record_audit(
         db,

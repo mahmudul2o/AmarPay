@@ -1,4 +1,4 @@
-/* AmarPay customer payment UI: language switch, 15-minute timer, page title. */
+/* AmarPay customer payment UI: language switch, 15-minute timer, status polling. */
 (function () {
   'use strict';
 
@@ -70,26 +70,48 @@
     renderTimer();
   }
 
-  /* 15-minute countdown shared across the invoice, payment and receipt pages. */
+  /* Server-backed 15-minute payment window. */
   var timerEl = document.getElementById('countdownTimer');
   var token = document.body.dataset.invoiceToken || '';
-  var deadlineKey = 'amarpay_deadline:' + (token || 'session');
-  var deadline = 0;
+  var initialStatus = document.body.dataset.invoiceStatus || '';
+  var deadline = Date.now() + TIMER_MS;
+  var hasDeadline = false;
 
-  if (token) {
-    try {
-      var stored = sessionStorage.getItem(deadlineKey);
-      if (stored && /^\d+$/.test(stored)) {
-        deadline = parseInt(stored, 10);
-      } else {
-        deadline = Date.now() + TIMER_MS;
-        sessionStorage.setItem(deadlineKey, String(deadline));
-      }
-    } catch (error) {
-      deadline = Date.now() + TIMER_MS;
+  if (document.body.dataset.remainingSeconds) {
+    var remainingAtLoad = parseInt(document.body.dataset.remainingSeconds, 10);
+    if (!isNaN(remainingAtLoad)) {
+      deadline = Date.now() + Math.max(0, remainingAtLoad) * 1000;
+      hasDeadline = true;
     }
-  } else {
-    deadline = Date.now() + TIMER_MS;
+  } else if (document.body.dataset.deadline) {
+    var parsedDeadline = parseInt(document.body.dataset.deadline, 10);
+    if (!isNaN(parsedDeadline)) {
+      deadline = parsedDeadline;
+      hasDeadline = true;
+    }
+  }
+
+  var statusUrl = token ? '/i/' + encodeURIComponent(token) + '/status' : '';
+  var lastStatusRequest = 0;
+
+  function checkInvoiceStatus() {
+    if (!statusUrl) return;
+    lastStatusRequest = Date.now();
+    fetch(statusUrl, { cache: 'no-store' })
+      .then(function (response) {
+        return response.ok ? response.json() : null;
+      })
+      .then(function (data) {
+        if (!data || !data.status) return;
+        if (data.redirect_url) {
+          window.location.replace(data.redirect_url);
+          return;
+        }
+        if (data.status !== initialStatus) {
+          window.location.reload();
+        }
+      })
+      .catch(function () {});
   }
 
   function renderTimer() {
@@ -100,11 +122,23 @@
     timerEl.textContent = formatDigits(mins + ':' + secs, currentLang);
     var box = timerEl.closest('.gateway-timer');
     if (box) box.classList.toggle('is-expired', remaining <= 0);
+
+    if (hasDeadline && remaining <= 0 && Date.now() - lastStatusRequest > 2000) {
+      checkInvoiceStatus();
+    }
   }
 
   if (timerEl) {
     renderTimer();
     setInterval(renderTimer, 1000);
+  }
+
+  if (statusUrl) {
+    if (initialStatus === 'payment_submitted' || initialStatus === 'pending_review') {
+      setInterval(checkInvoiceStatus, 5000);
+    } else if (initialStatus === 'awaiting_payment' || initialStatus === 'overdue') {
+      setInterval(checkInvoiceStatus, 10000);
+    }
   }
 
   var toggleBtn = document.getElementById('langToggleBtn');

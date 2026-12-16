@@ -26,6 +26,11 @@ class InvoiceCreateRequest(BaseModel):
         max_length=120,
         description="Your own order or invoice ID. Repeating it returns the same invoice.",
     )
+    redirect_url: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Absolute http(s) URL to send the customer to after payment or expiry.",
+    )
 
 
 class DeviceCreateRequest(BaseModel):

@@ -2,7 +2,8 @@
 {% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, provider_name, lock_icon, t %}
 {% block title %}ইনভয়েস {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
-{{ gateway_header(subtitle_bn="নিরাপদ মোবাইল পেমেন্ট", subtitle_en="Secure mobile payment") }}
+{% set show_timer = invoice.status not in ['paid', 'payment_submitted', 'pending_review', 'cancelled'] %}
+{{ gateway_header(subtitle_bn="নিরাপদ মোবাইল পেমেন্ট", subtitle_en="Secure mobile payment", show_timer=show_timer) }}
 {{ invoice_summary(invoice) }}
 
 <div class="gateway-content">
@@ -134,23 +135,4 @@
   </footer>
 {% endblock %}
 
-{% block scripts %}
-{% if invoice.status in ['payment_submitted', 'pending_review'] %}
-<script>
-  (function () {
-    var current = "{{ invoice.status }}";
-    var timer = setInterval(function () {
-      fetch("/i/{{ invoice.public_token }}/status", { cache: "no-store" })
-        .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (data) {
-          if (data && data.status !== current) {
-            clearInterval(timer);
-            window.location.reload();
-          }
-        })
-        .catch(function () {});
-    }, 5000);
-  })();
-</script>
-{% endif %}
-{% endblock %}
+

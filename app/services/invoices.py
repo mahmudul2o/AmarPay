@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import secrets
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,6 +11,105 @@ from sqlalchemy.orm import Session
 from app.core.security import generate_device_token, hash_token
 from app.models import Device, Invoice, PaymentAccount, PaymentSubmission
 from app.models.enums import DeviceStatus, InvoiceStatus
+
+PAYMENT_WINDOW = timedelta(minutes=15)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def normalize_redirect_url(value: str | None) -> str | None:
+    """Accept only absolute http(s) URLs as a customer redirect target."""
+
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    if len(raw) > 500:
+        raise ValueError("Redirect URL is too long (maximum 500 characters).")
+    parts = urlsplit(raw)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise ValueError("Redirect URL must start with http:// or https://.")
+    return raw
+
+
+def build_redirect_url(invoice: Invoice, status: str | None = None) -> str | None:
+    """Return the invoice redirect target with the payment status appended."""
+
+    if not invoice.redirect_url:
+        return None
+    parts = urlsplit(invoice.redirect_url)
+    query = [
+        (key, val)
+        for key, val in parse_qsl(parts.query, keep_blank_values=True)
+        if key not in {"status", "invoice"}
+    ]
+    query.append(("status", status or invoice.status))
+    query.append(("invoice", invoice.invoice_number))
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+    )
+
+
+def start_payment_window(invoice: Invoice, *, now: datetime | None = None) -> None:
+    if invoice.payment_expires_at is None:
+        invoice.payment_expires_at = (now or datetime.now(timezone.utc)) + PAYMENT_WINDOW
+
+
+def expire_invoice_if_due(
+    db: Session, invoice: Invoice, *, now: datetime | None = None
+) -> bool:
+    """Cancel an unpaid invoice once its 15-minute payment window has elapsed.
+
+    Invoices with a submitted payment (payment_submitted / pending_review) are
+    never touched: the customer has done their part and the SMS match is pending.
+    """
+
+    from app.services.review import record_audit
+
+    if invoice.status not in {InvoiceStatus.AWAITING_PAYMENT.value, InvoiceStatus.OVERDUE.value}:
+        return False
+    if invoice.payment_expires_at is None:
+        return False
+    current = now or datetime.now(timezone.utc)
+    if _as_utc(invoice.payment_expires_at) > current:
+        return False
+
+    invoice.status = InvoiceStatus.CANCELLED.value
+    record_audit(
+        db,
+        actor="system:expiry",
+        action="invoice.expired",
+        target_type="invoice",
+        target_id=invoice.id,
+        detail=f"{invoice.invoice_number} · payment window expired",
+    )
+    db.flush()
+    return True
+
+
+def expire_stale_invoices(db: Session, *, now: datetime | None = None) -> int:
+    """Cancel every awaiting invoice whose payment window has elapsed."""
+
+    current = now or datetime.now(timezone.utc)
+    stale = list(
+        db.scalars(
+            select(Invoice).where(
+                Invoice.payment_expires_at.is_not(None),
+                Invoice.payment_expires_at <= current,
+                Invoice.status.in_(
+                    [InvoiceStatus.AWAITING_PAYMENT.value, InvoiceStatus.OVERDUE.value]
+                ),
+            )
+        )
+    )
+    expired = 0
+    for invoice in stale:
+        if expire_invoice_if_due(db, invoice, now=current):
+            expired += 1
+    return expired
 
 
 def parse_amount(value: str) -> int:
@@ -38,6 +138,7 @@ def create_invoice(
     client_phone: str | None = None,
     due_date: date | None = None,
     notes: str | None = None,
+    redirect_url: str | None = None,
 ) -> Invoice:
     if amount_poisha <= 0:
         raise ValueError("Invoice amount must be greater than zero.")
@@ -55,6 +156,7 @@ def create_invoice(
         issue_date=date.today(),
         due_date=due_date,
         notes=notes.strip() if notes else None,
+        redirect_url=normalize_redirect_url(redirect_url),
     )
     db.add(invoice)
     db.flush()

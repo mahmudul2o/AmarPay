@@ -265,3 +265,32 @@ def test_api_key_hash_is_not_the_key(client, db):
 
     assert record.key_hash != raw
     assert len(record.key_hash) == 64
+
+
+def test_api_stores_and_validates_redirect_url(client, db):
+    raw = _key(db, ["invoices:write"])
+
+    bad = client.post(
+        "/api/v1/invoices",
+        headers=_auth(raw),
+        json={
+            "client_name": "Redirect Client",
+            "description": "Bad URL",
+            "amount": "10",
+            "redirect_url": "javascript:alert(1)",
+        },
+    )
+    assert bad.status_code == 422
+
+    good = client.post(
+        "/api/v1/invoices",
+        headers=_auth(raw),
+        json={
+            "client_name": "Redirect Client",
+            "description": "Good URL",
+            "amount": "10",
+            "redirect_url": "https://example.com/done",
+        },
+    )
+    assert good.status_code == 201
+    assert good.json()["redirect_url"] == "https://example.com/done"
