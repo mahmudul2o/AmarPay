@@ -76,7 +76,13 @@ def test_admin_login_and_dashboard(client, db):
     dashboard = client.get("/admin")
     assert dashboard.status_code == 200
     assert "Payments at a glance" in dashboard.text
-    assert "Automatic approval" in dashboard.text
+    assert "Automatic approval" not in dashboard.text
+
+    controls = client.get("/admin/controls")
+    assert controls.status_code == 200
+    assert "Automatic approval" in controls.text
+    assert "Wallet balance check" in controls.text
+    assert "Near-miss review window" in controls.text
 
 
 def test_admin_login_is_rate_limited(client, db):

@@ -238,7 +238,7 @@ def test_reconciliation_date_filter_is_used(client, db):
     assert 'name="view_date"' in response.text
 
 
-def test_amount_tolerance_can_be_set_from_the_dashboard(client, db):
+def test_amount_tolerance_is_set_from_the_controls_page(client, db):
     _make_admin(db)
     _login(client)
 
@@ -249,8 +249,26 @@ def test_amount_tolerance_can_be_set_from_the_dashboard(client, db):
     )
 
     assert response.status_code == 303
-    page = client.get("/admin?updated=1")
+    assert response.headers["location"] == "/admin/controls?updated=1"
+    page = client.get("/admin/controls?updated=1")
     assert "2.00 BDT" in page.text
+
+
+def test_auto_approve_switch_lives_on_the_controls_page(client, db):
+    _make_admin(db)
+    _login(client)
+    csrf = _csrf(client)
+
+    response = client.post(
+        "/admin/settings/auto-approve",
+        data={"enabled": "false", "csrf_token": csrf},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/controls?updated=1"
+    assert "Automatic approval" not in client.get("/admin").text
+    assert "Turn on auto-approval" in client.get("/admin/controls").text
 
 
 def test_backup_script_copies_a_sqlite_database(tmp_path):

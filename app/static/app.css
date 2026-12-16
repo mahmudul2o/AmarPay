@@ -645,6 +645,13 @@ pre {
 
 /* Switches */
 
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
 .switch-stack {
   display: grid;
   gap: var(--space-3);

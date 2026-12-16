@@ -7,74 +7,7 @@
     <h1>Payments at a glance</h1>
     <p>Signed in as {{ admin.display_name }} · {{ admin.email }}</p>
   </div>
-  <div class="switch-stack">
-    <div class="switch-card {% if auto_approve %}switch-on{% else %}switch-off{% endif %}">
-      <span class="switch-label">Automatic approval</span>
-      <strong>{{ 'On' if auto_approve else 'Off' }}</strong>
-      <span class="switch-note">
-        {{ 'Exact SMS matches pay invoices automatically.' if auto_approve else 'Every payment waits for your review.' }}
-        ({{ auto_approve_source }} setting)
-      </span>
-      <form method="post" action="/admin/settings/auto-approve">
-        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-        <input type="hidden" name="enabled" value="{{ 'false' if auto_approve else 'true' }}">
-        <button type="submit" class="secondary-button">
-          {{ 'Turn off auto-approval' if auto_approve else 'Turn on auto-approval' }}
-        </button>
-      </form>
-    </div>
-
-    <div class="switch-card {% if balance_verify %}switch-on{% else %}switch-off{% endif %}">
-      <span class="switch-label">Wallet balance check</span>
-      <strong>{{ 'On' if balance_verify else 'Off' }}</strong>
-      <span class="switch-note">
-        {% if balance_verify %}
-          A credit must move the wallet balance by exactly the invoice amount, or the payment waits for you.
-        {% else %}
-          Payments are approved without comparing the wallet balance.
-        {% endif %}
-        ({{ balance_verify_source }} setting)
-      </span>
-      <form method="post" action="/admin/settings/balance-verify">
-        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-        <input type="hidden" name="enabled" value="{{ 'false' if balance_verify else 'true' }}">
-        <button type="submit" class="secondary-button">
-          {{ 'Turn off balance check' if balance_verify else 'Turn on balance check' }}
-        </button>
-      </form>
-    </div>
-
-    <div class="switch-card {% if amount_tolerance_poisha > 0 %}switch-on{% else %}switch-off{% endif %}">
-      <span class="switch-label">Near-miss review window</span>
-      <strong>
-        {% if amount_tolerance_poisha %}{{ '%.2f'|format(amount_tolerance_poisha / 100) }} BDT{% else %}Off{% endif %}
-      </strong>
-      <span class="switch-note">
-        A wallet SMS within this difference goes to your review instead of being ignored.
-        It never approves a different amount automatically.
-        ({{ amount_tolerance_source }} setting)
-      </span>
-      <form method="post" action="/admin/settings/amount-tolerance" class="tolerance-form">
-        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-        <input type="hidden" name="action" value="set">
-        <input type="number" name="amount" min="0" step="0.01"
-               value="{{ '%.2f'|format(amount_tolerance_poisha / 100) }}"
-               aria-label="Review window in BDT">
-        <button type="submit" class="secondary-button">Set</button>
-      </form>
-      {% if amount_tolerance_poisha %}
-        <form method="post" action="/admin/settings/amount-tolerance">
-          <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-          <input type="hidden" name="action" value="off">
-          <button type="submit" class="link-button">Turn off</button>
-        </form>
-      {% endif %}
-    </div>
-  </div>
 </section>
-
-{% if updated %}<div class="notice admin-notice"><strong>Setting updated.</strong></div>{% endif %}
-{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 
 {% if active_account_count == 0 %}
   <div class="notice notice-warning admin-notice">

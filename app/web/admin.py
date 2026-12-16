@@ -1012,8 +1012,6 @@ def api_key_revoke_action(
 @router.get("")
 def dashboard(
     request: Request,
-    error: str = "",
-    updated: str = "",
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -1088,9 +1086,35 @@ def dashboard(
             "balance_verify_source": balance_verify_source(db),
             "amount_tolerance_poisha": amount_tolerance_poisha(db),
             "amount_tolerance_source": amount_tolerance_source(db),
+            "active_nav": "dashboard",
+        },
+    )
+
+
+@router.get("/controls")
+def controls_page(
+    request: Request,
+    error: str = "",
+    updated: str = "",
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/controls.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "auto_approve": auto_approve_enabled(db),
+            "auto_approve_source": auto_approve_source(db),
+            "balance_verify": balance_verify_enabled(db),
+            "balance_verify_source": balance_verify_source(db),
+            "amount_tolerance_poisha": amount_tolerance_poisha(db),
+            "amount_tolerance_source": amount_tolerance_source(db),
             "error": error or None,
             "updated": bool(updated),
-            "active_nav": "dashboard",
+            "active_nav": "controls",
         },
     )
 
@@ -1617,7 +1641,7 @@ def toggle_auto_approve(
         ip=_client_ip(request),
     )
     db.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+    return RedirectResponse(url="/admin/controls?updated=1", status_code=303)
 
 
 @router.post("/settings/balance-verify")
@@ -1642,7 +1666,7 @@ def toggle_balance_verify(
         ip=_client_ip(request),
     )
     db.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+    return RedirectResponse(url="/admin/controls?updated=1", status_code=303)
 
 
 @router.post("/settings/amount-tolerance")
@@ -1673,7 +1697,7 @@ def update_amount_tolerance(
             new_value = parse_balance_poisha(amount)
         except ValueError as exc:
             return RedirectResponse(
-                url=f"/admin?error={quote(str(exc))}",
+                url=f"/admin/controls?error={quote(str(exc))}",
                 status_code=303,
             )
 
@@ -1688,7 +1712,7 @@ def update_amount_tolerance(
         ip=_client_ip(request),
     )
     db.commit()
-    return RedirectResponse(url="/admin?updated=1", status_code=303)
+    return RedirectResponse(url="/admin/controls?updated=1", status_code=303)
 
 
 def _render_security(
