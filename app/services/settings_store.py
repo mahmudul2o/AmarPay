@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.models import AppSetting
 
 AUTO_APPROVE_KEY = "auto_approve"
+BALANCE_VERIFY_KEY = "balance_verify"
 
 
 def get_setting(db: Session, key: str) -> str | None:
@@ -35,3 +36,16 @@ def auto_approve_enabled(db: Session) -> bool:
 
 def auto_approve_source(db: Session) -> str:
     return "database" if get_setting(db, AUTO_APPROVE_KEY) is not None else "environment"
+
+
+def balance_verify_enabled(db: Session) -> bool:
+    """Require the wallet balance to move by exactly the credited amount."""
+
+    stored = get_setting(db, BALANCE_VERIFY_KEY)
+    if stored is None:
+        return get_settings().balance_verify
+    return stored == "true"
+
+
+def balance_verify_source(db: Session) -> str:
+    return "database" if get_setting(db, BALANCE_VERIFY_KEY) is not None else "environment"

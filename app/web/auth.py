@@ -20,8 +20,10 @@ LAST_SEEN_REFRESH = timedelta(minutes=5)
 
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
+MFA_PENDING_MINUTES = 10
 
 _login_failures: dict[str, list[float]] = {}
+_mfa_failures: dict[int, list[float]] = {}
 
 _settings = get_settings()
 _login_serializer = URLSafeTimedSerializer(_settings.secret_key, salt="amarpay-login-form")
@@ -29,6 +31,10 @@ _login_serializer = URLSafeTimedSerializer(_settings.secret_key, salt="amarpay-l
 
 class AdminAuthRequired(Exception):
     """Raised when an admin route is opened without a valid session."""
+
+
+class AdminMfaRequired(Exception):
+    """Raised when a signed-in admin has not finished the second step."""
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -87,7 +93,13 @@ def authenticate(db: Session, email: str, password: str) -> AdminUser | None:
     return user
 
 
-def create_session(db: Session, user: AdminUser, request: Request) -> tuple[AdminSession, str]:
+def create_session(
+    db: Session,
+    user: AdminUser,
+    request: Request,
+    *,
+    mfa_verified: bool = True,
+) -> tuple[AdminSession, str]:
     raw_token = generate_session_token()
     now = _now()
     session = AdminSession(
@@ -99,6 +111,7 @@ def create_session(db: Session, user: AdminUser, request: Request) -> tuple[Admi
         expires_at=now + timedelta(hours=SESSION_HOURS),
         ip=request.client.host if request.client else None,
         user_agent=(request.headers.get("user-agent") or "")[:255] or None,
+        mfa_verified=mfa_verified,
     )
     user.last_login_at = now
     db.add(session)
@@ -121,6 +134,11 @@ def resolve_session(db: Session, raw_token: str | None) -> AdminSession | None:
         return None
     if session.admin_user is None or not session.admin_user.active:
         return None
+    if not session.mfa_verified:
+        # A half-finished login must not sit around forever.
+        age = _now() - _as_utc(session.created_at)
+        if age > timedelta(minutes=MFA_PENDING_MINUTES):
+            return None
     if _now() - _as_utc(session.last_seen_at) > LAST_SEEN_REFRESH:
         session.last_seen_at = _now()
         db.commit()
@@ -132,7 +150,32 @@ def require_admin(request: Request, db: Session = Depends(get_db)) -> AdminUser:
     if session is None:
         raise AdminAuthRequired()
     request.state.admin_session = session
+    if not session.mfa_verified:
+        raise AdminMfaRequired()
     return session.admin_user
+
+
+def mfa_attempts_key(session: AdminSession) -> int:
+    return session.id
+
+
+def mfa_locked(session: AdminSession) -> bool:
+    now = time.time()
+    attempts = [
+        stamp
+        for stamp in _mfa_failures.get(mfa_attempts_key(session), [])
+        if now - stamp < LOGIN_WINDOW_SECONDS
+    ]
+    _mfa_failures[mfa_attempts_key(session)] = attempts
+    return len(attempts) >= LOGIN_MAX_FAILURES
+
+
+def record_mfa_failure(session: AdminSession) -> None:
+    _mfa_failures.setdefault(mfa_attempts_key(session), []).append(time.time())
+
+
+def clear_mfa_failures(session: AdminSession) -> None:
+    _mfa_failures.pop(mfa_attempts_key(session), None)
 
 
 def verify_csrf(request: Request, token: str | None) -> bool:

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     )
     base_url: str = "http://127.0.0.1:8000"
     auto_approve: bool = True
+    balance_verify: bool = False
     sms_max_age_minutes: int = 1440
 
 

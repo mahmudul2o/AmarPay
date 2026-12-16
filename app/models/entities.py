@@ -82,6 +82,10 @@ class PaymentAccount(Base):
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    last_balance_poisha: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_balance_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -151,6 +155,8 @@ class SmsEvent(Base):
     message_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     transaction_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     amount_poisha: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    balance_poisha: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    balance_before_poisha: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     sender_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     parse_status: Mapped[str] = mapped_column(
@@ -163,6 +169,9 @@ class SmsEvent(Base):
     match_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     matched_submission_id: Mapped[int | None] = mapped_column(
         ForeignKey("payment_submissions.id"), nullable=True, index=True
+    )
+    matched_invoice_id: Mapped[int | None] = mapped_column(
+        ForeignKey("invoices.id"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -178,12 +187,35 @@ class AdminUser(Base):
     display_name: Mapped[str] = mapped_column(String(120))
     password_hash: Mapped[str] = mapped_column(String(255))
     active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     sessions: Mapped[list[AdminSession]] = relationship(
         back_populates="admin_user", cascade="all, delete-orphan"
     )
+    recovery_codes: Mapped[list[AdminRecoveryCode]] = relationship(
+        back_populates="admin_user", cascade="all, delete-orphan"
+    )
+
+    @property
+    def mfa_enabled(self) -> bool:
+        return bool(self.totp_secret and self.totp_confirmed_at)
+
+
+class AdminRecoveryCode(Base):
+    __tablename__ = "admin_recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    admin_user_id: Mapped[int] = mapped_column(ForeignKey("admin_users.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    admin_user: Mapped[AdminUser] = relationship(back_populates="recovery_codes")
 
 
 class AdminSession(Base):
@@ -199,6 +231,7 @@ class AdminSession(Base):
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    mfa_verified: Mapped[bool] = mapped_column(Boolean, default=True)
 
     admin_user: Mapped[AdminUser] = relationship(back_populates="sessions")
 

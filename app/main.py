@@ -5,11 +5,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.companion import router as companion_api_router
 from app.api.public import router as public_api_router
 from app.api.routes import router as api_router
 from app.core.config import get_settings
 from app.web.admin import router as admin_router
-from app.web.auth import AdminAuthRequired
+from app.web.auth import AdminAuthRequired, AdminMfaRequired
 from app.web.routes import router as web_router
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -25,8 +26,16 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     app.include_router(api_router)
     app.include_router(public_api_router)
+    app.include_router(companion_api_router)
     app.include_router(web_router)
     app.include_router(admin_router)
+
+    @app.exception_handler(AdminMfaRequired)
+    def admin_mfa_required(request: Request, _exc: AdminMfaRequired):
+        return RedirectResponse(
+            url=f"/admin/mfa?next={quote(request.url.path)}",
+            status_code=303,
+        )
 
     @app.exception_handler(AdminAuthRequired)
     def admin_auth_required(request: Request, _exc: AdminAuthRequired):

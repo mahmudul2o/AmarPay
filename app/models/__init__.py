@@ -1,4 +1,5 @@
 from app.models.entities import (
+    AdminRecoveryCode,
     AdminSession,
     AdminUser,
     ApiKey,
@@ -22,6 +23,7 @@ from app.models.enums import (
 
 __all__ = [
     "PROVIDER_LABELS",
+    "AdminRecoveryCode",
     "AdminSession",
     "AdminUser",
     "ApiKey",
