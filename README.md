@@ -160,9 +160,15 @@ No Docker, Redis, or Node.js is required.
 
 ## Deployment
 
+The service is meant to live at <https://pay.poricroma.store> on cPanel.
 cPanel runs Python through Passenger (WSGI), so `passenger_wsgi.py` wraps the
 FastAPI app with `a2wsgi`. See [docs/DEPLOY_CPANEL.md](docs/DEPLOY_CPANEL.md)
 for the subdomain, MySQL, dependency, migration, and phone steps.
+
+Publishing is automated:
+
+- **GitHub Actions** (`Actions → Publish → Run workflow`, or a push to `main`) runs the tests and then `scripts/deploy.sh` over SSH.
+- **cPanel Git Version Control** can run the same script from `.cpanel.yml` with its **Deploy HEAD Commit** button.
 
 ## Documents
 

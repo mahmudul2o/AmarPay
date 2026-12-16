@@ -1,0 +1,13 @@
+---
+# cPanel Git Version Control runs these tasks when you press
+# "Deploy HEAD Commit" in the cPanel UI.
+#
+# Edit the two paths to match your account:
+#   REPO_DIR  where cPanel cloned this repository
+#   APP_DIR   the application root from Setup Python App
+deployment:
+  tasks:
+    - export REPO_DIR=$HOME/repos/amarpay
+    - export APP_DIR=$HOME/amarpay
+    - export SKIP_PULL=1
+    - /bin/bash $REPO_DIR/scripts/deploy.sh
