@@ -1,6 +1,7 @@
 from app.models.entities import (
     AdminSession,
     AdminUser,
+    ApiKey,
     AppSetting,
     AuditLog,
     Device,
@@ -23,6 +24,7 @@ __all__ = [
     "PROVIDER_LABELS",
     "AdminSession",
     "AdminUser",
+    "ApiKey",
     "AppSetting",
     "AuditLog",
     "Device",

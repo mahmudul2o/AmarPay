@@ -1,0 +1,82 @@
+{% extends "admin/layout.html" %}
+{% block title %}API keys · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Developers</p>
+    <h1>API keys</h1>
+    <p>Server-to-server keys for your other websites. The phone never uses these keys.</p>
+  </div>
+  <div class="heading-aside">
+    <a class="primary-button inline" href="/admin/api-keys/new">New API key</a>
+  </div>
+</section>
+
+<section class="panel">
+  {% if api_keys %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Prefix</th>
+            <th>Permissions</th>
+            <th>Last used</th>
+            <th>Created</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for key in api_keys %}
+            <tr>
+              <td>{{ key.name }}</td>
+              <td><code>{{ key.prefix }}…</code></td>
+              <td>
+                {% for scope in key.scope_list %}
+                  <span class="scope-badge">{{ scope }}</span>
+                {% endfor %}
+              </td>
+              <td>{{ key.last_used_at|dt if key.last_used_at else 'Never' }}</td>
+              <td>{{ key.created_at|dt }}</td>
+              <td>
+                <span class="status-pill status-{{ 'active' if key.active else 'revoked' }}">
+                  {{ 'Active' if key.active else 'Revoked' }}
+                </span>
+              </td>
+              <td class="row-actions">
+                {% if key.active %}
+                  <form method="post" action="/admin/api-keys/{{ key.id }}/revoke"
+                        onsubmit="return confirm('Revoke this key? Any website using it will stop working immediately.');">
+                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                    <button type="submit" class="link-button">Revoke</button>
+                  </form>
+                {% else %}
+                  <span class="muted">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">
+      No API keys yet. <a href="/admin/api-keys/new">Create one</a> for your main website.
+    </p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><h2>How keys are used</h2></div>
+  <p class="panel-note">
+    Send the key from your website's server, never from browser JavaScript and
+    never inside the Android app:
+  </p>
+  <pre class="code-block">Authorization: Bearer amp_…</pre>
+  <p class="panel-note">
+    The Android app gets its own device token instead, created from
+    <code>POST /api/v1/devices</code> or the CLI. A device token can only upload SMS.
+  </p>
+</section>
+{% endblock %}

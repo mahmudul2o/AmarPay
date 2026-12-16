@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Receipt {{ invoice.invoice_number }} · AmarPay{% endblock %}
+{% block content %}
+<div class="receipt-shell">
+  <section class="receipt-card">
+    <header class="receipt-header">
+      <div class="receipt-brand">
+        <span class="brand-mark">A</span>
+        <div>
+          <strong>AmarPay</strong>
+          <small>Payment receipt</small>
+        </div>
+      </div>
+      <span class="receipt-stamp">Paid</span>
+    </header>
+
+    <div class="receipt-title">
+      <p class="eyebrow">Receipt</p>
+      <h1>{{ invoice.invoice_number }}</h1>
+    </div>
+
+    <div class="receipt-parties">
+      <div>
+        <span>Billed to</span>
+        <strong>{{ invoice.client_name }}</strong>
+      </div>
+      <div>
+        <span>Paid on</span>
+        <strong>{{ paid_at|dt }}</strong>
+      </div>
+    </div>
+
+    <table class="receipt-lines">
+      <thead>
+        <tr><th>Description</th><th class="num">Amount</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{{ invoice.description }}</td>
+          <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr><td>Total paid</td><td class="num">{{ invoice.amount_poisha|bdt }}</td></tr>
+      </tfoot>
+    </table>
+
+    <dl class="receipt-meta">
+      <div>
+        <dt>Method</dt>
+        <dd>
+          {% if account %}
+            {{ account.provider|provider_label }} · {{ account.label }}
+          {% else %}
+            Manual payment
+          {% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Reference</dt>
+        <dd>{{ submission.transaction_id|mask_trx if submission else '—' }}</dd>
+      </div>
+      <div>
+        <dt>Currency</dt>
+        <dd>{{ invoice.currency }}</dd>
+      </div>
+    </dl>
+
+    <div class="receipt-actions">
+      <button type="button" class="primary-button inline" onclick="window.print()">Print receipt</button>
+      <a class="secondary-button" href="/i/{{ invoice.public_token }}">Back to invoice</a>
+    </div>
+
+    <p class="receipt-note">
+      This confirms a payment recorded by the business. It is not a tax invoice.
+      AmarPay never asks for your wallet PIN, OTP, or banking password.
+    </p>
+  </section>
+</div>
+{% endblock %}

@@ -41,8 +41,10 @@ Implemented:
 - Duplicate SMS and transaction-ID protection.
 - Append-only ledger entry for an approved payment.
 - Local CLI for demo data, devices, wallets, and invoices.
-- Owner admin app with session login, dashboard, invoice creation, invoice list/detail, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
-- Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, and the kill switch.
+- Owner admin app with session login, dashboard, invoice creation, invoice list/detail, wallet management, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
+- Manual payment recording and printable customer receipts.
+- Scoped API keys and a server-to-server HTTP API for creating invoices, reading status, and provisioning devices.
+- Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, manual payments, receipts, API keys, and the kill switch.
 
 ### Owner admin
 
@@ -67,6 +69,18 @@ Change the admin password at any time; this also revokes existing sessions:
 ```bash
 .venv/bin/python -m app.cli set-admin-password --email you@example.com
 ```
+
+### API integration
+
+AmarPay can live on its own domain and serve your main website:
+
+- Create a scoped key at `/admin/api-keys/new`. It is shown once.
+- The website calls `POST /api/v1/invoices` from its server and shows the returned `pay_url`.
+- It polls `GET /api/v1/invoices/{external_id}` until the status is `paid`.
+- It provisions phones with `POST /api/v1/devices`, which returns a device token for the app.
+
+The phone never receives the API key; a device token can only upload SMS. See
+[docs/API.md](docs/API.md) for the endpoints, scopes, and framework examples.
 
 ## Android companion app
 
@@ -152,6 +166,7 @@ for the subdomain, MySQL, dependency, migration, and phone steps.
 - [Decision log](docs/DECISIONS.md) — confirmed and pending project decisions.
 - [Local setup](docs/SETUP.md) — required tools, MySQL setup, and Android Studio notes.
 - [cPanel deployment](docs/DEPLOY_CPANEL.md) — Passenger entry point, MySQL, migrations, and phone configuration.
+- [HTTP API](docs/API.md) — API keys, invoices, status polling, device provisioning, and integration examples.
 
 ## Collaboration workflow
 

@@ -483,3 +483,87 @@ def test_wallet_number_must_be_digits(client, db):
     assert response.status_code == 400
     assert "digits only" in response.text
     assert db.scalar(select(PaymentAccount)) is None
+
+
+def test_admin_can_record_a_manual_payment(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        f"/admin/invoices/{invoice.id}/record-payment",
+        data={
+            "amount": "1500.00",
+            "method": "cash",
+            "reference": "CASH-1",
+            "note": "Paid at the office",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("recorded=1")
+
+    db.expire_all()
+    refreshed = db.get(Invoice, invoice.id)
+    assert refreshed.status == InvoiceStatus.PAID.value
+
+    entry = db.scalar(select(LedgerEntry))
+    assert entry is not None
+    assert entry.submission_id is None
+    assert entry.amount_poisha == 150000
+    assert "cash" in entry.description.lower()
+
+    audit = db.scalar(select(AuditLog).where(AuditLog.action == "invoice.paid_manually"))
+    assert audit is not None
+
+
+def test_manual_payment_rejects_a_different_amount(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        f"/admin/invoices/{invoice.id}/record-payment",
+        data={
+            "amount": "1400",
+            "method": "cash",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert "must match the invoice total" in response.text
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.DRAFT.value
+    assert db.scalar(select(LedgerEntry)) is None
+
+
+def test_manual_payment_closes_pending_submissions(client, db, invoice_bundle):
+    invoice, account = invoice_bundle
+    client.post(
+        f"/i/{invoice.public_token}/pay/{account.id}",
+        data={"sender_number": "01712345678", "transaction_id": "TRXMANUAL1"},
+        follow_redirects=False,
+    )
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        f"/admin/invoices/{invoice.id}/record-payment",
+        data={
+            "amount": "1500",
+            "method": "bank",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    submission = db.scalar(select(PaymentSubmission))
+    assert submission.status == SubmissionStatus.REJECTED.value
+    assert "settled manually" in submission.review_note.lower()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.PAID.value

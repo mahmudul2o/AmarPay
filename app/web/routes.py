@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,7 +13,7 @@ from app.core.security import (
     normalize_transaction_id,
 )
 from app.db.session import get_db
-from app.models import PaymentAccount, PaymentSubmission
+from app.models import LedgerEntry, PaymentAccount, PaymentSubmission
 from app.models.enums import InvoiceStatus, SubmissionStatus
 from app.services.invoices import (
     get_active_accounts,
@@ -75,6 +75,59 @@ def view_invoice(
         "just_submitted": bool(submitted),
     }
     return templates.TemplateResponse(request=request, name="invoice.html", context=context)
+
+
+@router.get("/i/{token}/status")
+def invoice_status(token: str, db: Session = Depends(get_db)):
+    invoice = get_invoice_by_token(db, token)
+    if invoice is None:
+        return JSONResponse(
+            {"status": "not_found"},
+            status_code=404,
+            headers={"Cache-Control": "no-store"},
+        )
+    return JSONResponse(
+        {"status": invoice.status},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/i/{token}/receipt")
+def view_receipt(
+    request: Request,
+    token: str,
+    db: Session = Depends(get_db),
+):
+    invoice = get_invoice_by_token(db, token)
+    if invoice is None:
+        return _render_not_found(request)
+
+    if invoice.status != InvoiceStatus.PAID.value:
+        return RedirectResponse(url=f"/i/{invoice.public_token}", status_code=303)
+
+    charge = db.scalar(
+        select(LedgerEntry)
+        .where(
+            LedgerEntry.invoice_id == invoice.id,
+            LedgerEntry.entry_type == "charge",
+        )
+        .order_by(LedgerEntry.id.desc())
+        .limit(1)
+    )
+    submission = (
+        db.get(PaymentSubmission, charge.submission_id)
+        if charge and charge.submission_id
+        else None
+    )
+    context = {
+        "request": request,
+        "invoice": invoice,
+        "charge": charge,
+        "submission": submission,
+        "account": submission.payment_account if submission else None,
+        "paid_at": charge.created_at if charge else invoice.updated_at,
+    }
+    return templates.TemplateResponse(request=request, name="receipt.html", context=context)
 
 
 @router.get("/i/{token}/pay/{account_id}")

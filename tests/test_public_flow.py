@@ -162,3 +162,56 @@ def test_sms_requires_a_device_token(client):
         json={"sender_id": "bKash", "message": "You have received Tk 1.00 from 01712345678. TrxID ABC123."},
     )
     assert response.status_code == 401
+
+
+def test_invoice_status_endpoint(client, invoice_bundle):
+    invoice, _account = invoice_bundle
+
+    response = client.get(f"/i/{invoice.public_token}/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": InvoiceStatus.DRAFT.value}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_invoice_status_endpoint_hides_unknown_tokens(client):
+    response = client.get("/i/does-not-exist/status")
+
+    assert response.status_code == 404
+    assert response.json() == {"status": "not_found"}
+
+
+def test_receipt_requires_a_paid_invoice(client, invoice_bundle):
+    invoice, _account = invoice_bundle
+
+    response = client.get(
+        f"/i/{invoice.public_token}/receipt",
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"/i/{invoice.public_token}"
+
+
+def test_receipt_shows_the_payment(client, db, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAID.value
+    db.add(
+        LedgerEntry(
+            invoice_id=invoice.id,
+            submission_id=None,
+            entry_type="charge",
+            amount_poisha=invoice.amount_poisha,
+            currency="BDT",
+            description="Payment for the invoice",
+        )
+    )
+    db.commit()
+
+    response = client.get(f"/i/{invoice.public_token}/receipt")
+
+    assert response.status_code == 200
+    assert "Payment receipt" in response.text
+    assert "Total paid" in response.text
+    assert "৳1,500.00" in response.text
+    assert "Manual payment" in response.text

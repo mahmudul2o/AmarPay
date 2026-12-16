@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -13,6 +14,7 @@ from app.db.session import get_db
 from app.models import (
     AdminSession,
     AdminUser,
+    ApiKey,
     AuditLog,
     Device,
     Invoice,
@@ -22,12 +24,22 @@ from app.models import (
     SmsEvent,
 )
 from app.models.enums import PROVIDER_LABELS, InvoiceStatus, SmsMatchStatus, SubmissionStatus
+from app.services.api_keys import (
+    API_SCOPES,
+    create_api_key,
+    revoke_api_key,
+)
 from app.services.invoices import (
     add_payment_account,
     create_invoice,
     parse_amount,
 )
-from app.services.review import approve_submission, record_audit, reject_submission
+from app.services.review import (
+    approve_submission,
+    record_audit,
+    record_manual_payment,
+    reject_submission,
+)
 from app.services.settings_store import (
     AUTO_APPROVE_KEY,
     auto_approve_enabled,
@@ -72,6 +84,17 @@ def _client_ip(request: Request) -> str | None:
 
 
 ACCOUNT_TYPES = ("personal", "business", "agent")
+
+PAYMENT_METHODS = (
+    ("cash", "Cash"),
+    ("bank", "Bank transfer"),
+    ("bkash", "bKash"),
+    ("nagad", "Nagad"),
+    ("rocket", "Rocket"),
+    ("upay", "Upay"),
+    ("other", "Other"),
+)
+PAYMENT_METHOD_KEYS = {key for key, _ in PAYMENT_METHODS}
 
 
 def _clean_account_number(value: str) -> str:
@@ -510,6 +533,140 @@ def toggle_account_action(
     return RedirectResponse(url="/admin/accounts", status_code=303)
 
 
+@router.get("/api-keys")
+def api_key_list(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    keys = list(db.scalars(select(ApiKey).order_by(ApiKey.id.desc())))
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/api_keys.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "api_keys": keys,
+            "active_nav": "api-keys",
+        },
+    )
+
+
+@router.get("/api-keys/new")
+def api_key_new_form(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/api_key_form.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "scopes": API_SCOPES,
+            "form": {"name": "", "scopes": ["invoices:read"]},
+            "error": None,
+            "active_nav": "api-keys",
+        },
+    )
+
+
+@router.post("/api-keys/new")
+def api_key_create_action(
+    request: Request,
+    name: str = Form(...),
+    scopes: list[str] = Form(default=[]),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    form = {"name": name.strip(), "scopes": scopes}
+
+    def render_error(message: str):
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/api_key_form.html",
+            context={
+                "request": request,
+                "admin": admin,
+                "session": request.state.admin_session,
+                "scopes": API_SCOPES,
+                "form": form,
+                "error": message,
+                "active_nav": "api-keys",
+            },
+            status_code=400,
+        )
+
+    if not form["name"]:
+        return render_error("Give this key a name, for example the website using it.")
+
+    try:
+        record, raw_key = create_api_key(db, name=form["name"], scopes=scopes)
+    except ValueError as exc:
+        return render_error(str(exc))
+
+    record_audit(
+        db,
+        actor=admin.email,
+        action="api_key.created",
+        target_type="api_key",
+        target_id=record.id,
+        detail=f"{record.name} · {record.scopes}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(record)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/api_key_created.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "api_key": record,
+            "raw_key": raw_key,
+            "active_nav": "api-keys",
+        },
+    )
+
+
+@router.post("/api-keys/{key_id}/revoke")
+def api_key_revoke_action(
+    request: Request,
+    key_id: int,
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    record = db.get(ApiKey, key_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="API key not found.")
+
+    revoke_api_key(db, record)
+    record_audit(
+        db,
+        actor=admin.email,
+        action="api_key.revoked",
+        target_type="api_key",
+        target_id=record.id,
+        detail=f"{record.name} · {record.prefix}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin/api-keys", status_code=303)
+
+
 @router.get("")
 def dashboard(
     request: Request,
@@ -713,6 +870,8 @@ def create_invoice_action(
 def invoice_detail(
     request: Request,
     invoice_id: int,
+    error: str | None = None,
+    recorded: int = 0,
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -767,8 +926,66 @@ def invoice_detail(
             "sms_events": sms_events,
             "ledger_entries": ledger_entries,
             "active_account_count": active_account_count,
+            "payment_methods": PAYMENT_METHODS,
+            "error": error,
+            "recorded": bool(recorded),
             "active_nav": "invoices",
         },
+    )
+
+
+@router.post("/invoices/{invoice_id}/record-payment")
+def record_payment_action(
+    request: Request,
+    invoice_id: int,
+    amount: str = Form(...),
+    method: str = Form("cash"),
+    reference: str = Form(""),
+    note: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+
+    def redirect_error(message: str) -> RedirectResponse:
+        return RedirectResponse(
+            url=f"/admin/invoices/{invoice.id}?error={quote(message)}",
+            status_code=303,
+        )
+
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    try:
+        amount_poisha = parse_amount(amount)
+    except ValueError as exc:
+        return redirect_error(str(exc))
+
+    if method not in PAYMENT_METHOD_KEYS:
+        return redirect_error("Choose a valid payment method.")
+
+    try:
+        record_manual_payment(
+            db,
+            invoice,
+            actor=admin.email,
+            amount_poisha=amount_poisha,
+            method=method,
+            reference=reference.strip() or None,
+            note=note.strip() or None,
+            ip=_client_ip(request),
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        return redirect_error(str(exc))
+
+    return RedirectResponse(
+        url=f"/admin/invoices/{invoice.id}?recorded=1",
+        status_code=303,
     )
 
 

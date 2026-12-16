@@ -20,6 +20,16 @@
   </div>
 {% endif %}
 
+{% if recorded %}
+  <div class="notice notice-success admin-notice">
+    <strong>Payment recorded.</strong>
+    <span>The invoice is marked paid and a ledger entry was written.</span>
+  </div>
+{% endif %}
+{% if error %}
+  <div class="alert admin-notice" role="alert">{{ error }}</div>
+{% endif %}
+
 <div class="admin-columns">
   <section class="panel">
     <div class="panel-heading"><h2>Details</h2></div>
@@ -64,6 +74,46 @@
     {% endif %}
   </section>
 </div>
+
+{% if invoice.status not in ['paid', 'cancelled'] %}
+<section class="panel">
+  <div class="panel-heading"><h2>Record a payment</h2></div>
+  <p class="panel-note">
+    Use this when the money arrived but no SMS was forwarded — cash, a bank
+    transfer, or a missed wallet notice. The amount must match the invoice total.
+  </p>
+  <form method="post" action="/admin/invoices/{{ invoice.id }}/record-payment"
+        class="admin-form"
+        onsubmit="return confirm('Mark this invoice paid and write a ledger entry?');">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <div class="form-grid">
+      <label class="field">
+        <span>Amount (BDT)</span>
+        <input type="text" name="amount" value="{{ '%.2f'|format(invoice.amount_poisha / 100) }}" inputmode="decimal" required>
+      </label>
+      <label class="field">
+        <span>Method</span>
+        <select name="method">
+          {% for key, label in payment_methods %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="form-grid">
+      <label class="field">
+        <span>Reference (optional)</span>
+        <input type="text" name="reference" maxlength="80" placeholder="TrxID, cheque, receipt no.">
+      </label>
+      <label class="field">
+        <span>Note (optional)</span>
+        <input type="text" name="note" maxlength="120" placeholder="Paid in cash at the office">
+      </label>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="primary-button inline">Mark invoice paid</button>
+    </div>
+  </form>
+</section>
+{% endif %}
 
 <section class="panel">
   <div class="panel-heading"><h2>Payment submissions</h2></div>

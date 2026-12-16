@@ -39,6 +39,9 @@ class Invoice(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     public_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     invoice_number: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    external_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True, unique=True, index=True
+    )
     client_name: Mapped[str] = mapped_column(String(120))
     client_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     client_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
@@ -243,3 +246,36 @@ class LedgerEntry(Base):
 
     invoice: Mapped[Invoice] = relationship(back_populates="ledger_entries")
     submission: Mapped[PaymentSubmission | None] = relationship(back_populates="ledger_entries")
+
+
+class ApiKey(Base):
+    """A server-to-server credential for the owner's other websites.
+
+    The full key is shown once at creation; only its SHA-256 hash is stored.
+    Scopes are comma-separated, for example ``invoices:read,invoices:write``.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    prefix: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    scopes: Mapped[str] = mapped_column(String(255), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    @property
+    def scope_list(self) -> list[str]:
+        return [item.strip() for item in (self.scopes or "").split(",") if item.strip()]
+
+    def has_scope(self, scope: str | None) -> bool:
+        if not scope:
+            return True
+        return scope in self.scope_list

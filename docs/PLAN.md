@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend, MySQL, owner admin UI, and Android app configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
+**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
 **Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -338,6 +338,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 - [ ] Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
 - [ ] Daily reconciliation report.
 - [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override).
+- [x] Scoped API keys and a server-to-server API for invoices and device provisioning.
 - [ ] Small live pilot with one client and a low amount.
 - **Exit:** live checklist signed off; rollback documented.
 
@@ -367,6 +368,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 1. Add the owner's real wallet accounts through `.venv/bin/python -m app.cli add-account …` (locally, never in chat).
 2. Create one small invoice in `/admin/invoices/new` and make a small self-payment to verify real SMS forwarding, matching, and approval.
 3. Collect Rocket and Upay samples, then add parser fixtures and tests.
-4. Add receipts, owner notifications, and the daily reconciliation report.
-5. Add admin MFA and rate limiting/abuse protection on public invoice endpoints.
-6. Make the GitHub repository private before adding real account details.
+4. Add owner notifications and the daily reconciliation report.
+5. Add admin MFA and rate limiting/abuse protection on public invoice and API endpoints.
+6. Connect the main website to the API and test one live order end to end.
+7. Make the GitHub repository private before adding real account details.

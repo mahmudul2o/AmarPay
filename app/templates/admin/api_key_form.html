@@ -1,0 +1,42 @@
+{% extends "admin/layout.html" %}
+{% block title %}New API key · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/api-keys">API keys</a> / New</p>
+    <h1>Create an API key</h1>
+    <p>Give it the smallest set of permissions the website needs.</p>
+  </div>
+</section>
+
+<section class="panel form-panel-wide">
+  {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+  <form method="post" action="/admin/api-keys/new" class="admin-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+
+    <label class="field">
+      <span>Name</span>
+      <input type="text" name="name" value="{{ form.name }}" maxlength="80"
+             placeholder="Main website · production" required autofocus>
+      <small class="field-hint">Shown in the audit log when this key is used.</small>
+    </label>
+
+    <fieldset class="scope-fieldset">
+      <legend>Permissions</legend>
+      {% for scope, description in scopes.items() %}
+        <label class="checkbox-field">
+          <input type="checkbox" name="scopes" value="{{ scope }}"
+                 {% if scope in form.scopes %}checked{% endif %}>
+          <span><code>{{ scope }}</code> — {{ description }}</span>
+        </label>
+      {% endfor %}
+    </fieldset>
+
+    <div class="form-actions">
+      <button type="submit" class="primary-button inline">Create key</button>
+      <a class="secondary-button" href="/admin/api-keys">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

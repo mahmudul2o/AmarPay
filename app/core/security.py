@@ -28,6 +28,16 @@ def generate_device_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def generate_api_key() -> tuple[str, str, str]:
+    """Return ``(key, prefix, hash)`` for a new server-to-server API key.
+
+    The full key is shown once. Only the hash is stored.
+    """
+
+    key = f"amp_{secrets.token_urlsafe(32)}"
+    return key, key[:12], hash_token(key)
+
+
 def generate_session_token() -> str:
     return secrets.token_urlsafe(32)
 

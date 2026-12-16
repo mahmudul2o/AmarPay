@@ -121,3 +121,71 @@ def reject_submission(
         ip=ip,
     )
     db.flush()
+
+
+def record_manual_payment(
+    db: Session,
+    invoice: Invoice,
+    *,
+    actor: str,
+    amount_poisha: int,
+    method: str,
+    reference: str | None = None,
+    note: str | None = None,
+    ip: str | None = None,
+) -> LedgerEntry:
+    """Settle an invoice when the money arrived without a usable SMS.
+
+    This is the owner's escape hatch for cash, bank transfers, or a wallet
+    notification that never reached the phone. It writes the same kind of
+    ledger entry as an approved submission so reports stay consistent.
+    """
+
+    if invoice.status == InvoiceStatus.PAID.value:
+        raise ValueError("This invoice is already paid.")
+    if invoice.status == InvoiceStatus.CANCELLED.value:
+        raise ValueError("This invoice is cancelled.")
+    if amount_poisha != invoice.amount_poisha:
+        raise ValueError("The recorded amount must match the invoice total.")
+
+    now = datetime.now(timezone.utc)
+
+    # A manual settlement supersedes any submission still waiting for a
+    # decision, so the review queue does not keep an invoice that is paid.
+    for submission in invoice.submissions:
+        if submission.status in {
+            SubmissionStatus.PENDING.value,
+            SubmissionStatus.PENDING_REVIEW.value,
+        }:
+            submission.status = SubmissionStatus.REJECTED.value
+            submission.reviewed_at = now
+            submission.review_note = "Invoice settled manually by the owner."
+
+    description = f"Manual payment for {invoice.invoice_number} ({method})"
+    if reference:
+        description += f" · ref {reference}"
+    if note:
+        description += f" · {note}"
+
+    entry = LedgerEntry(
+        invoice_id=invoice.id,
+        submission_id=None,
+        entry_type="charge",
+        amount_poisha=invoice.amount_poisha,
+        currency=invoice.currency,
+        description=description[:255],
+    )
+    db.add(entry)
+    invoice.status = InvoiceStatus.PAID.value
+
+    record_audit(
+        db,
+        actor=actor,
+        action="invoice.paid_manually",
+        target_type="invoice",
+        target_id=invoice.id,
+        detail=f"{invoice.invoice_number} · {method} · {invoice.amount_poisha} poisha",
+        ip=ip,
+    )
+    db.flush()
+    return entry

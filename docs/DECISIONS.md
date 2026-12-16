@@ -31,3 +31,6 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-16 | Admin authentication | Confirmed | Argon2 password hashes, server-side sessions in MySQL, HTTP-only cookie, CSRF token per session, 12-hour expiry, five-failure lockout for 15 minutes. MFA still planned. |
 | 2026-12-16 | Auto-approval kill switch | Confirmed | Environment default plus an audited database override editable from `/admin`; takes effect on the next SMS without a restart. |
 | 2026-12-15 | Product name | Open | Confirm rights to use “AmarPay”; otherwise rename before public launch. |
+| 2026-12-16 | Integration API | Confirmed | Server-to-server API keys with scopes (`invoices:read`, `invoices:write`, `devices:read`, `devices:write`). Keys are shown once and stored hashed. |
+| 2026-12-16 | Device provisioning | Confirmed | The main website registers phones through the API and receives a device token. The phone never holds an API key; the token can only upload SMS. |
+| 2026-12-16 | Hosting split | Confirmed | AmarPay runs on its own domain; the main website integrates over HTTPS using an API key. `BASE_URL` must point at that domain. |

@@ -1,0 +1,47 @@
+{% extends "admin/layout.html" %}
+{% block title %}API key created · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/api-keys">API keys</a> / Created</p>
+    <h1>{{ api_key.name }}</h1>
+    <p>Use this key from your website's server. It is shown only once.</p>
+  </div>
+</section>
+
+<div class="notice notice-warning admin-notice">
+  <strong>Copy this key now.</strong>
+  <span>It cannot be shown again. If you lose it, revoke it and create a new one.</span>
+</div>
+
+<section class="panel form-panel-wide">
+  <label class="field">
+    <span>API key</span>
+    <input id="api-key" type="text" value="{{ raw_key }}" readonly onfocus="this.select()" autocomplete="off">
+  </label>
+
+  <div class="form-actions">
+    <button type="button" class="secondary-button"
+            onclick="navigator.clipboard.writeText(document.getElementById('api-key').value); this.textContent='Copied';">
+      Copy key
+    </button>
+    <a class="primary-button inline" href="/admin/api-keys">Done</a>
+  </div>
+
+  <dl class="detail-list">
+    <div><dt>Prefix</dt><dd><code>{{ api_key.prefix }}…</code></dd></div>
+    <div>
+      <dt>Permissions</dt>
+      <dd>
+        {% for scope in api_key.scope_list %}
+          <span class="scope-badge">{{ scope }}</span>
+        {% endfor %}
+      </dd>
+    </div>
+  </dl>
+
+  <p class="panel-note">Test it from your server:</p>
+  <pre class="code-block">curl -H "Authorization: Bearer {{ raw_key }}" \
+  {{ request.base_url }}api/v1/ping</pre>
+</section>
+{% endblock %}
