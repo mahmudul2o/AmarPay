@@ -5,10 +5,12 @@
     <a class="admin-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="/admin">Dashboard</a>
     <a class="admin-nav-link {% if active_nav == 'invoices' %}is-active{% endif %}" href="/admin/invoices">Invoices</a>
     <a class="admin-nav-link {% if active_nav == 'accounts' %}is-active{% endif %}" href="/admin/accounts">Wallets</a>
+    <a class="admin-nav-link {% if active_nav == 'devices' %}is-active{% endif %}" href="/admin/devices">Devices</a>
     <a class="admin-nav-link {% if active_nav == 'api-keys' %}is-active{% endif %}" href="/admin/api-keys">API keys</a>
     <a class="admin-nav-link {% if active_nav == 'reviews' %}is-active{% endif %}" href="/admin/reviews">Review</a>
     <a class="admin-nav-link {% if active_nav == 'sms' %}is-active{% endif %}" href="/admin/sms">SMS events</a>
     <a class="admin-nav-link {% if active_nav == 'audit' %}is-active{% endif %}" href="/admin/audit">Audit</a>
+    <a class="admin-nav-link {% if active_nav == 'security' %}is-active{% endif %}" href="/admin/security">Security</a>
     <form method="post" action="/admin/logout" class="admin-signout">
       <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
       <button type="submit" class="link-button">Sign out</button>

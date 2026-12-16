@@ -1,0 +1,91 @@
+{% extends "admin/layout.html" %}
+{% block title %}Security · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Owner account</p>
+    <h1>Security</h1>
+    <p>{{ admin.email }} · signed in as {{ admin.display_name }}</p>
+  </div>
+</section>
+
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+{% if new_codes %}
+  <div class="notice notice-warning admin-notice">
+    <strong>Save these recovery codes now.</strong>
+    <span>Each code works once. They are not shown again.</span>
+  </div>
+  <section class="panel">
+    <h2 class="panel-title">Recovery codes</h2>
+    <ul class="code-list">
+      {% for code in new_codes %}<li><code>{{ code }}</code></li>{% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+<section class="panel">
+  <h2 class="panel-title">Two-factor authentication</h2>
+  <p>
+    Status:
+    <span class="status-pill status-{{ 'active' if mfa_enabled else 'revoked' }}">
+      {{ 'On' if mfa_enabled else 'Off' }}
+    </span>
+    {% if mfa_enabled %}
+      · {{ recovery_left }} recovery code{{ '' if recovery_left == 1 else 's' }} left
+    {% endif %}
+  </p>
+
+  {% if pending_secret %}
+    <ol class="setup-steps">
+      <li>Add this account to Google Authenticator, Authy, or 1Password using the key below.</li>
+      <li>Enter the six-digit code it shows to finish.</li>
+    </ol>
+    <p class="secret-box"><code>{{ pending_secret }}</code></p>
+    <p class="small-note">Or paste this URI into your authenticator: <code>{{ otpauth_uri }}</code></p>
+
+    <form method="post" action="/admin/security/confirm" class="admin-form inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <label class="field">
+        <span>Code from the app</span>
+        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+      </label>
+      <button type="submit" class="primary-button">Turn on MFA</button>
+    </form>
+  {% elif not mfa_enabled %}
+    <p>Add a second step so one stolen password is not enough to approve payments.</p>
+    <form method="post" action="/admin/security/enable" class="admin-form inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <label class="field">
+        <span>Confirm your password</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="primary-button">Set up MFA</button>
+    </form>
+  {% else %}
+    <div class="split-panels">
+      <form method="post" action="/admin/security/recovery-codes" class="admin-form inline-form">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <label class="field">
+          <span>New recovery codes</span>
+          <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Current code" required>
+        </label>
+        <button type="submit" class="secondary-button">Replace codes</button>
+      </form>
+
+      <form method="post" action="/admin/security/disable" class="admin-form inline-form">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <label class="field">
+          <span>Turn MFA off</span>
+          <input type="password" name="password" autocomplete="current-password" placeholder="Password" required>
+        </label>
+        <label class="field">
+          <span>&nbsp;</span>
+          <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Current code" required>
+        </label>
+        <button type="submit" class="danger-button">Turn off</button>
+      </form>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

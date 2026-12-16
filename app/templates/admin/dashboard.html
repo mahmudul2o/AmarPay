@@ -7,20 +7,42 @@
     <h1>Payments at a glance</h1>
     <p>Signed in as {{ admin.display_name }} · {{ admin.email }}</p>
   </div>
-  <div class="switch-card {% if auto_approve %}switch-on{% else %}switch-off{% endif %}">
-    <span class="switch-label">Automatic approval</span>
-    <strong>{{ 'On' if auto_approve else 'Off' }}</strong>
-    <span class="switch-note">
-      {{ 'Exact SMS matches pay invoices automatically.' if auto_approve else 'Every payment waits for your review.' }}
-      ({{ auto_approve_source }} setting)
-    </span>
-    <form method="post" action="/admin/settings/auto-approve">
-      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-      <input type="hidden" name="enabled" value="{{ 'false' if auto_approve else 'true' }}">
-      <button type="submit" class="secondary-button">
-        {{ 'Turn off auto-approval' if auto_approve else 'Turn on auto-approval' }}
-      </button>
-    </form>
+  <div class="switch-stack">
+    <div class="switch-card {% if auto_approve %}switch-on{% else %}switch-off{% endif %}">
+      <span class="switch-label">Automatic approval</span>
+      <strong>{{ 'On' if auto_approve else 'Off' }}</strong>
+      <span class="switch-note">
+        {{ 'Exact SMS matches pay invoices automatically.' if auto_approve else 'Every payment waits for your review.' }}
+        ({{ auto_approve_source }} setting)
+      </span>
+      <form method="post" action="/admin/settings/auto-approve">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <input type="hidden" name="enabled" value="{{ 'false' if auto_approve else 'true' }}">
+        <button type="submit" class="secondary-button">
+          {{ 'Turn off auto-approval' if auto_approve else 'Turn on auto-approval' }}
+        </button>
+      </form>
+    </div>
+
+    <div class="switch-card {% if balance_verify %}switch-on{% else %}switch-off{% endif %}">
+      <span class="switch-label">Wallet balance check</span>
+      <strong>{{ 'On' if balance_verify else 'Off' }}</strong>
+      <span class="switch-note">
+        {% if balance_verify %}
+          A credit must move the wallet balance by exactly the invoice amount, or the payment waits for you.
+        {% else %}
+          Payments are approved without comparing the wallet balance.
+        {% endif %}
+        ({{ balance_verify_source }} setting)
+      </span>
+      <form method="post" action="/admin/settings/balance-verify">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <input type="hidden" name="enabled" value="{{ 'false' if balance_verify else 'true' }}">
+        <button type="submit" class="secondary-button">
+          {{ 'Turn off balance check' if balance_verify else 'Turn on balance check' }}
+        </button>
+      </form>
+    </div>
   </div>
 </section>
 
@@ -91,7 +113,10 @@
   <section class="panel">
     <div class="panel-heading">
       <h2>Phone</h2>
-      <a href="/admin/sms">SMS events</a>
+      <span class="panel-links">
+        <a href="/admin/devices">Pair / manage</a>
+        <a href="/admin/sms">SMS events</a>
+      </span>
     </div>
     {% if device %}
       <dl class="detail-list">
@@ -100,7 +125,7 @@
         <div><dt>Last seen</dt><dd>{{ device.last_seen_at|dt }}</dd></div>
       </dl>
     {% else %}
-      <p class="empty-note">No phone registered yet. Run <code>amarpay create-device</code> and enter the token in the app.</p>
+      <p class="empty-note">No phone registered yet. <a href="/admin/devices">Generate a pairing QR code</a> and scan it in the app.</p>
     {% endif %}
 
     <h3 class="panel-subheading">Latest SMS</h3>

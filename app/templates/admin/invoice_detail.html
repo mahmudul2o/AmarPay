@@ -165,7 +165,7 @@
   {% if sms_events %}
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Provider</th><th>Sender ID</th><th>TrxID</th><th class="num">Amount</th><th>Parse</th><th>Match</th><th>Received</th></tr></thead>
+        <thead><tr><th>Provider</th><th>Sender ID</th><th>TrxID</th><th class="num">Amount</th><th class="num">Balance</th><th>Parse</th><th>Match</th><th>Received</th></tr></thead>
         <tbody>
           {% for event in sms_events %}
             <tr>
@@ -173,6 +173,11 @@
               <td>{{ event.sender_id }}</td>
               <td>{{ event.transaction_id|mask_trx if event.transaction_id else '—' }}</td>
               <td class="num">{{ event.amount_poisha|bdt if event.amount_poisha else '—' }}</td>
+              <td class="num">
+                {% if event.balance_poisha is not none %}
+                  {% if event.balance_before_poisha is not none %}{{ event.balance_before_poisha|bdt }} → {% endif %}{{ event.balance_poisha|bdt }}
+                {% else %}—{% endif %}
+              </td>
               <td>{{ event.parse_status|status_label }}</td>
               <td>{{ event.match_status|status_label }}{% if event.match_note %}<br><small>{{ event.match_note }}</small>{% endif %}</td>
               <td>{{ event.received_at|dt }}</td>

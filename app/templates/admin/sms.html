@@ -20,6 +20,7 @@
             <th>Sender ID</th>
             <th>TrxID</th>
             <th class="num">Amount</th>
+            <th class="num">Balance</th>
             <th>Parse</th>
             <th>Match</th>
             <th>Invoice</th>
@@ -33,6 +34,11 @@
               <td>{{ event.sender_id }}</td>
               <td>{{ event.transaction_id|mask_trx if event.transaction_id else '—' }}</td>
               <td class="num">{{ event.amount_poisha|bdt if event.amount_poisha else '—' }}</td>
+              <td class="num">
+                {% if event.balance_poisha is not none %}
+                  {% if event.balance_before_poisha is not none %}{{ event.balance_before_poisha|bdt }} → {% endif %}{{ event.balance_poisha|bdt }}
+                {% else %}—{% endif %}
+              </td>
               <td>
                 {{ event.parse_status|status_label }}
                 {% if event.parse_error %}<br><small>{{ event.parse_error }}</small>{% endif %}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
@@ -229,9 +231,14 @@ def register_device(
     )
     db.commit()
     db.refresh(device)
+    pairing_uri = (
+        f"amarpay://pair?server={quote(_base_url(), safe='')}"
+        f"&token={quote(token, safe='')}"
+    )
     return {
         "device": _device_payload(device),
         "token": token,
+        "pairing_uri": pairing_uri,
         "message": "Store this token in the companion app. It is shown only once.",
     }
 

@@ -210,6 +210,7 @@ def test_api_registers_and_revokes_a_device(client, db):
     body = created.json()
     token = body["token"]
     assert token
+    assert body["pairing_uri"].startswith("amarpay://pair?")
     assert body["device"]["status"] == DeviceStatus.ACTIVE.value
 
     listed = client.get("/api/v1/devices", headers=_auth(raw))

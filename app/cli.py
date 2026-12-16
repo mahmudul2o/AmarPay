@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 from datetime import date
 from getpass import getpass
+from urllib.parse import quote
 
 from sqlalchemy import select
 
@@ -19,6 +20,7 @@ from app.services.invoices import (
     get_active_accounts,
     parse_amount,
 )
+from app.services.qr import qr_terminal
 
 settings = get_settings()
 
@@ -99,6 +101,14 @@ def cmd_create_device(args: argparse.Namespace) -> None:
         print(f"Device created: {device.name} (id={device.id})")
         print("Store this token in the Android app. It will not be shown again:")
         print(token)
+        pairing_uri = (
+            f"amarpay://pair?server={quote(settings.base_url.rstrip('/'), safe='')}"
+            f"&token={quote(token, safe='')}"
+        )
+        print("Pairing link:")
+        print(pairing_uri)
+        print()
+        print(qr_terminal(pairing_uri))
 
 
 def cmd_add_account(args: argparse.Namespace) -> None:

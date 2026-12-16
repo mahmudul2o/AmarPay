@@ -1,0 +1,42 @@
+{% extends "admin/layout.html" %}
+{% block title %}Pair device · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/devices">Devices</a> / Pair</p>
+    <h1>{{ device.name }}</h1>
+    <p>Open the AmarPay app on your phone and scan this QR code. It is shown only once.</p>
+  </div>
+</section>
+
+<div class="notice notice-warning admin-notice">
+  <strong>Scan this QR code now.</strong>
+  <span>The device token cannot be viewed again. If you lose it, revoke this device and pair again.</span>
+</div>
+
+<section class="panel qr-panel">
+  <div class="qr-box" aria-label="Device pairing QR code">
+    {{ qr_svg | safe }}
+  </div>
+
+  <div class="qr-details">
+    <dl class="detail-list">
+      <div><dt>Server URL</dt><dd><code>{{ server_url }}</code></dd></div>
+      <div><dt>Status</dt><dd><span class="status-pill status-active">Active</span></dd></div>
+    </dl>
+
+    <label class="field">
+      <span>Pairing link</span>
+      <input id="pairing-uri" type="text" value="{{ pairing_uri }}" readonly onfocus="this.select()" autocomplete="off">
+    </label>
+
+    <div class="form-actions">
+      <button type="button" class="secondary-button"
+              onclick="navigator.clipboard.writeText(document.getElementById('pairing-uri').value); this.textContent='Copied';">
+        Copy pairing link
+      </button>
+      <a class="primary-button inline" href="/admin/devices">Done</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

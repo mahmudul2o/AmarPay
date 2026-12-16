@@ -1,0 +1,26 @@
+{% extends "admin/layout.html" %}
+{% block title %}Pair again · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/devices">Devices</a> / Pair again</p>
+    <h1>{{ device.name }}</h1>
+    <p>Generate a new QR code for this phone. Its current token stops working immediately.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <form method="post" action="/admin/devices/{{ device.id }}/pair" class="admin-form inline-form">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <label class="field">
+      <span>Server URL for the phone</span>
+      <input type="url" name="server_url" value="{{ server_url }}" placeholder="https://pay.example.com" required>
+    </label>
+    <button type="submit" class="primary-button">Generate new QR</button>
+  </form>
+  <p class="small-note">
+    Use this after reinstalling the app. The SMS queue on the phone is untouched; only the
+    connection credentials change.
+  </p>
+</section>
+{% endblock %}

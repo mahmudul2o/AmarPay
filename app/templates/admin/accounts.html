@@ -24,6 +24,7 @@
             <th>Holder</th>
             <th>Type</th>
             <th>Order</th>
+          <th class="num">Last balance</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -37,6 +38,12 @@
               <td>{{ account.account_holder }}</td>
               <td>{{ account.account_type|status_label }}</td>
               <td>{{ account.sort_order }}</td>
+              <td class="num">
+                {% if account.last_balance_poisha is not none %}
+                  {{ account.last_balance_poisha|bdt }}
+                  {% if account.last_balance_at %}<br><small>{{ account.last_balance_at|dt }}</small>{% endif %}
+                {% else %}—{% endif %}
+              </td>
               <td>
                 <span class="status-pill status-{{ 'active' if account.active else 'revoked' }}">
                   {{ 'Active' if account.active else 'Paused' }}

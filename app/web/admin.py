@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -10,8 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_token, verify_password
 from app.db.session import get_db
 from app.models import (
+    AdminRecoveryCode,
     AdminSession,
     AdminUser,
     ApiKey,
@@ -23,7 +25,13 @@ from app.models import (
     PaymentSubmission,
     SmsEvent,
 )
-from app.models.enums import PROVIDER_LABELS, InvoiceStatus, SmsMatchStatus, SubmissionStatus
+from app.models.enums import (
+    PROVIDER_LABELS,
+    DeviceStatus,
+    InvoiceStatus,
+    SmsMatchStatus,
+    SubmissionStatus,
+)
 from app.services.api_keys import (
     API_SCOPES,
     create_api_key,
@@ -31,9 +39,12 @@ from app.services.api_keys import (
 )
 from app.services.invoices import (
     add_payment_account,
+    create_device,
     create_invoice,
     parse_amount,
+    rotate_device_token,
 )
+from app.services.qr import qr_svg
 from app.services.review import (
     approve_submission,
     record_audit,
@@ -42,20 +53,33 @@ from app.services.review import (
 )
 from app.services.settings_store import (
     AUTO_APPROVE_KEY,
+    BALANCE_VERIFY_KEY,
     auto_approve_enabled,
     auto_approve_source,
+    balance_verify_enabled,
+    balance_verify_source,
     set_setting,
+)
+from app.services.totp import (
+    new_recovery_codes,
+    new_secret,
+    normalize_recovery_code,
+    provisioning_uri,
+    verify_totp,
 )
 from app.web.auth import (
     SESSION_COOKIE,
     authenticate,
     check_login_token,
     clear_login_failures,
+    clear_mfa_failures,
     clear_session_cookie,
     create_session,
     issue_login_token,
     login_locked,
+    mfa_locked,
     record_login_failure,
+    record_mfa_failure,
     require_admin,
     resolve_session,
     set_session_cookie,
@@ -231,7 +255,9 @@ def login_submit(
         )
 
     clear_login_failures(email, ip)
-    _session, raw_token = create_session(db, user, request)
+    _session, raw_token = create_session(
+        db, user, request, mfa_verified=not user.mfa_enabled
+    )
     record_audit(
         db,
         actor=user.email,
@@ -239,12 +265,123 @@ def login_submit(
         target_type="admin_user",
         target_id=user.id,
         ip=ip,
+        detail="second step required" if user.mfa_enabled else None,
     )
     db.commit()
 
-    response = RedirectResponse(url=next_url, status_code=303)
+    target = f"/admin/mfa?next={quote(next_url)}" if user.mfa_enabled else next_url
+    response = RedirectResponse(url=target, status_code=303)
     set_session_cookie(response, request, raw_token)
     return response
+
+
+def _pending_session(request: Request, db: Session) -> AdminSession | None:
+    session = resolve_session(db, request.cookies.get(SESSION_COOKIE))
+    if session is not None:
+        # The verification form checks its CSRF token against this session.
+        request.state.admin_session = session
+    return session
+
+
+@router.get("/mfa")
+def mfa_page(request: Request, next: str = "/admin", db: Session = Depends(get_db)):
+    session = _pending_session(request, db)
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if session.mfa_verified:
+        return RedirectResponse(url=_safe_next(next), status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/mfa.html",
+        context={
+            "request": request,
+            "session": session,
+            "next_url": _safe_next(next),
+            "error": None,
+        },
+    )
+
+
+@router.post("/mfa")
+def mfa_submit(
+    request: Request,
+    code: str = Form(""),
+    next: str = Form("/admin"),
+    csrf_token: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    session = _pending_session(request, db)
+    if session is None:
+        return RedirectResponse(url="/admin/login", status_code=303)
+    if session.mfa_verified:
+        return RedirectResponse(url=_safe_next(next), status_code=303)
+
+    next_url = _safe_next(next)
+    user = session.admin_user
+
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    if mfa_locked(session):
+        session.revoked = True
+        db.commit()
+        return RedirectResponse(url="/admin/login?mfa=locked", status_code=303)
+
+    ok = verify_totp(user.totp_secret, code) if user.mfa_enabled else False
+    if not ok:
+        ok = _consume_recovery_code(db, user, code)
+
+    if not ok:
+        record_mfa_failure(session)
+        record_audit(
+            db,
+            actor=user.email,
+            action="admin.mfa_failed",
+            target_type="admin_session",
+            target_id=session.id,
+            ip=_client_ip(request),
+        )
+        db.commit()
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/mfa.html",
+            context={
+                "request": request,
+                "session": session,
+                "next_url": next_url,
+                "error": "That code is not valid. Try the current code from your app.",
+            },
+            status_code=400,
+        )
+
+    clear_mfa_failures(session)
+    session.mfa_verified = True
+    record_audit(
+        db,
+        actor=user.email,
+        action="admin.mfa_ok",
+        target_type="admin_session",
+        target_id=session.id,
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url=next_url, status_code=303)
+
+
+def _consume_recovery_code(db: Session, user: AdminUser, code: str) -> bool:
+    normalized = normalize_recovery_code(code)
+    if not normalized:
+        return False
+    row = db.scalar(
+        select(AdminRecoveryCode).where(
+            AdminRecoveryCode.admin_user_id == user.id,
+            AdminRecoveryCode.code_hash == hash_token(normalized),
+            AdminRecoveryCode.used_at.is_(None),
+        )
+    )
+    if row is None:
+        return False
+    row.used_at = datetime.now(timezone.utc)
+    return True
 
 
 @router.post("/logout")
@@ -638,6 +775,203 @@ def api_key_create_action(
     )
 
 
+@router.get("/devices")
+def devices_list(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    devices = list(db.scalars(select(Device).order_by(Device.id.desc())))
+    default_server = str(request.base_url).rstrip("/")
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/devices.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "devices": devices,
+            "form": {"name": "", "server_url": default_server},
+            "error": None,
+            "active_nav": "devices",
+        },
+    )
+
+
+@router.post("/devices")
+def devices_create(
+    request: Request,
+    name: str = Form(...),
+    server_url: str = Form(...),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    cleaned_name = name.strip()
+    cleaned_server = server_url.strip().rstrip("/")
+    devices = list(db.scalars(select(Device).order_by(Device.id.desc())))
+
+    def render_error(message: str):
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/devices.html",
+            context={
+                "request": request,
+                "admin": admin,
+                "session": request.state.admin_session,
+                "devices": devices,
+                "form": {"name": cleaned_name, "server_url": cleaned_server},
+                "error": message,
+                "active_nav": "devices",
+            },
+            status_code=400,
+        )
+
+    if not cleaned_name:
+        return render_error("Enter a name for the phone.")
+    if not cleaned_server.startswith(("https://", "http://")):
+        return render_error("Enter a full http:// or https:// server URL.")
+
+    device, token = create_device(db, name=cleaned_name, platform="android")
+    record_audit(
+        db,
+        actor=admin.email,
+        action="device.created",
+        target_type="device",
+        target_id=device.id,
+        detail=f"{device.name} · {cleaned_server}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(device)
+
+    return _render_device_qr(request, admin, device, token, cleaned_server)
+
+
+def _render_device_qr(
+    request: Request,
+    admin: AdminUser,
+    device: Device,
+    token: str,
+    server_url: str,
+):
+    pairing_uri = (
+        f"amarpay://pair?server={quote(server_url, safe='')}"
+        f"&token={quote(token, safe='')}"
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/device_created.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "device": device,
+            "server_url": server_url,
+            "pairing_uri": pairing_uri,
+            "qr_svg": qr_svg(pairing_uri),
+            "active_nav": "devices",
+        },
+    )
+
+
+@router.get("/devices/{device_id}/pair")
+def device_pair_form(
+    device_id: int,
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found.")
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/device_pair.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "device": device,
+            "server_url": str(request.base_url).rstrip("/"),
+            "active_nav": "devices",
+        },
+    )
+
+
+@router.post("/devices/{device_id}/pair")
+def device_pair_again(
+    device_id: int,
+    request: Request,
+    server_url: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found.")
+
+    cleaned_server = server_url.strip().rstrip("/") or str(request.base_url).rstrip("/")
+    if not cleaned_server.startswith(("https://", "http://")):
+        raise HTTPException(status_code=400, detail="Enter a full server URL.")
+
+    try:
+        token = rotate_device_token(db, device)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    record_audit(
+        db,
+        actor=admin.email,
+        action="device.token_rotated",
+        target_type="device",
+        target_id=device.id,
+        detail=f"{device.name} · {cleaned_server}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    db.refresh(device)
+    return _render_device_qr(request, admin, device, token, cleaned_server)
+
+
+@router.post("/devices/{device_id}/revoke")
+def devices_revoke(
+    device_id: int,
+    request: Request,
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found.")
+
+    if device.status != DeviceStatus.REVOKED.value:
+        device.status = DeviceStatus.REVOKED.value
+        record_audit(
+            db,
+            actor=admin.email,
+            action="device.revoked",
+            target_type="device",
+            target_id=device.id,
+            detail=device.name,
+            ip=_client_ip(request),
+        )
+        db.commit()
+
+    return RedirectResponse(url="/admin/devices", status_code=303)
+
+
 @router.post("/api-keys/{key_id}/revoke")
 def api_key_revoke_action(
     request: Request,
@@ -738,6 +1072,8 @@ def dashboard(
             "active_account_count": active_account_count,
             "auto_approve": auto_approve_enabled(db),
             "auto_approve_source": auto_approve_source(db),
+            "balance_verify": balance_verify_enabled(db),
+            "balance_verify_source": balance_verify_source(db),
             "active_nav": "dashboard",
         },
     )
@@ -1174,3 +1510,226 @@ def toggle_auto_approve(
     )
     db.commit()
     return RedirectResponse(url="/admin", status_code=303)
+
+
+@router.post("/settings/balance-verify")
+def toggle_balance_verify(
+    request: Request,
+    enabled: str = Form("false"),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    value = "true" if enabled.strip().lower() in {"true", "on", "1", "yes"} else "false"
+    set_setting(db, BALANCE_VERIFY_KEY, value)
+    record_audit(
+        db,
+        actor=admin.email,
+        action="settings.balance_verify",
+        target_type="app_setting",
+        target_id=BALANCE_VERIFY_KEY,
+        detail=f"balance_verify={value}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+def _render_security(
+    request: Request,
+    admin: AdminUser,
+    db: Session,
+    *,
+    new_codes: list[str] | None = None,
+    error: str | None = None,
+    status_code: int = 200,
+):
+    pending_secret = admin.totp_secret if admin.totp_secret and not admin.mfa_enabled else None
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/security.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "mfa_enabled": admin.mfa_enabled,
+            "pending_secret": pending_secret,
+            "otpauth_uri": (
+                provisioning_uri(pending_secret, admin.email) if pending_secret else None
+            ),
+            "recovery_left": sum(
+                1 for code in admin.recovery_codes if code.used_at is None
+            ),
+            "new_codes": new_codes,
+            "error": error,
+            "active_nav": "security",
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/security")
+def security_page(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _render_security(request, admin, db)
+
+
+@router.post("/security/enable")
+def security_enable(
+    request: Request,
+    password: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    if not verify_password(admin.password_hash, password):
+        return _render_security(
+            request, admin, db, error="That password is not correct.", status_code=400
+        )
+    if admin.mfa_enabled:
+        return RedirectResponse(url="/admin/security", status_code=303)
+
+    admin.totp_secret = new_secret()
+    admin.totp_confirmed_at = None
+    record_audit(
+        db,
+        actor=admin.email,
+        action="admin.mfa_setup_started",
+        target_type="admin_user",
+        target_id=admin.id,
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin/security", status_code=303)
+
+
+@router.post("/security/confirm")
+def security_confirm(
+    request: Request,
+    code: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    if not admin.totp_secret:
+        return RedirectResponse(url="/admin/security", status_code=303)
+    if not verify_totp(admin.totp_secret, code):
+        return _render_security(
+            request,
+            admin,
+            db,
+            error="That code is not valid. Check the phone clock and try again.",
+            status_code=400,
+        )
+
+    admin.totp_confirmed_at = datetime.now(timezone.utc)
+    for existing in list(admin.recovery_codes):
+        db.delete(existing)
+    codes = new_recovery_codes(10)
+    for item in codes:
+        db.add(
+            AdminRecoveryCode(
+                admin_user_id=admin.id,
+                code_hash=hash_token(normalize_recovery_code(item)),
+            )
+        )
+    record_audit(
+        db,
+        actor=admin.email,
+        action="admin.mfa_enabled",
+        target_type="admin_user",
+        target_id=admin.id,
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return _render_security(request, admin, db, new_codes=codes)
+
+
+@router.post("/security/disable")
+def security_disable(
+    request: Request,
+    password: str = Form(""),
+    code: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    if not verify_password(admin.password_hash, password):
+        return _render_security(
+            request, admin, db, error="That password is not correct.", status_code=400
+        )
+    if not (verify_totp(admin.totp_secret, code) or _consume_recovery_code(db, admin, code)):
+        return _render_security(
+            request,
+            admin,
+            db,
+            error="Enter a current authenticator code to turn MFA off.",
+            status_code=400,
+        )
+
+    admin.totp_secret = None
+    admin.totp_confirmed_at = None
+    for existing in list(admin.recovery_codes):
+        db.delete(existing)
+    record_audit(
+        db,
+        actor=admin.email,
+        action="admin.mfa_disabled",
+        target_type="admin_user",
+        target_id=admin.id,
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin/security", status_code=303)
+
+
+@router.post("/security/recovery-codes")
+def security_new_recovery_codes(
+    request: Request,
+    code: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    if not admin.mfa_enabled or not verify_totp(admin.totp_secret, code):
+        return _render_security(
+            request,
+            admin,
+            db,
+            error="Enter a current authenticator code to create new recovery codes.",
+            status_code=400,
+        )
+
+    for existing in list(admin.recovery_codes):
+        db.delete(existing)
+    codes = new_recovery_codes(10)
+    for item in codes:
+        db.add(
+            AdminRecoveryCode(
+                admin_user_id=admin.id,
+                code_hash=hash_token(normalize_recovery_code(item)),
+            )
+        )
+    record_audit(
+        db,
+        actor=admin.email,
+        action="admin.recovery_codes_rotated",
+        target_type="admin_user",
+        target_id=admin.id,
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return _render_security(request, admin, db, new_codes=codes)

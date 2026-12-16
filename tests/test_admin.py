@@ -7,12 +7,13 @@ from app.models import (
     AdminSession,
     AdminUser,
     AuditLog,
+    Device,
     Invoice,
     LedgerEntry,
     PaymentAccount,
     PaymentSubmission,
 )
-from app.models.enums import InvoiceStatus, SubmissionStatus
+from app.models.enums import DeviceStatus, InvoiceStatus, SubmissionStatus
 from app.services.invoices import add_payment_account, create_invoice
 
 
@@ -567,3 +568,125 @@ def test_manual_payment_closes_pending_submissions(client, db, invoice_bundle):
     assert submission.status == SubmissionStatus.REJECTED.value
     assert "settled manually" in submission.review_note.lower()
     assert db.get(Invoice, invoice.id).status == InvoiceStatus.PAID.value
+
+
+def test_admin_can_create_device_qr_and_revoke(client, db):
+    _make_admin(db)
+    _login(client)
+
+    page = client.get("/admin/devices")
+    assert page.status_code == 200
+
+    created = client.post(
+        "/admin/devices",
+        data={
+            "name": "Pixel 8",
+            "server_url": "https://pay.example.com/",
+            "csrf_token": _csrf(client),
+        },
+    )
+    assert created.status_code == 200
+    assert "<svg" in created.text
+    assert "amarpay://pair?server=https%3A%2F%2Fpay.example.com" in created.text
+
+    device = db.scalar(select(Device))
+    assert device is not None
+    assert device.status == DeviceStatus.ACTIVE.value
+
+    revoked = client.post(
+        f"/admin/devices/{device.id}/revoke",
+        data={"csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+    assert revoked.status_code == 303
+    db.expire_all()
+    assert db.get(Device, device.id).status == DeviceStatus.REVOKED.value
+
+
+def test_admin_device_rejects_invalid_server_url(client, db):
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        "/admin/devices",
+        data={
+            "name": "Pixel 8",
+            "server_url": "ftp://example.com",
+            "csrf_token": _csrf(client),
+        },
+    )
+    assert response.status_code == 400
+    assert "http:// or https://" in response.text
+    assert db.scalar(select(Device)) is None
+
+
+def _pairing_token(html: str) -> str:
+    match = re.search(r"token=([A-Za-z0-9_\-]+)", html)
+    assert match is not None
+    return match.group(1)
+
+
+def test_admin_can_rotate_a_device_pairing(client, db):
+    _make_admin(db)
+    _login(client)
+
+    created = client.post(
+        "/admin/devices",
+        data={
+            "name": "Pixel 8",
+            "server_url": "https://pay.example.com",
+            "csrf_token": _csrf(client),
+        },
+    )
+    old_token = _pairing_token(created.text)
+    device = db.scalar(select(Device))
+
+    form = client.get(f"/admin/devices/{device.id}/pair")
+    assert form.status_code == 200
+    assert "stops working immediately" in form.text
+
+    rotated = client.post(
+        f"/admin/devices/{device.id}/pair",
+        data={"server_url": "https://pay.example.com", "csrf_token": _csrf(client)},
+    )
+    assert rotated.status_code == 200
+    assert "<svg" in rotated.text
+    new_token = _pairing_token(rotated.text)
+    assert new_token != old_token
+
+    old = client.get(
+        "/api/v1/app/overview",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    new = client.get(
+        "/api/v1/app/overview",
+        headers={"Authorization": f"Bearer {new_token}"},
+    )
+    assert old.status_code == 401
+    assert new.status_code == 200
+
+
+def test_revoked_device_cannot_be_paired_again(client, db):
+    _make_admin(db)
+    _login(client)
+    client.post(
+        "/admin/devices",
+        data={
+            "name": "Pixel 8",
+            "server_url": "https://pay.example.com",
+            "csrf_token": _csrf(client),
+        },
+    )
+    device = db.scalar(select(Device))
+    client.post(
+        f"/admin/devices/{device.id}/revoke",
+        data={"csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    response = client.post(
+        f"/admin/devices/{device.id}/pair",
+        data={"server_url": "https://pay.example.com", "csrf_token": _csrf(client)},
+    )
+
+    assert response.status_code == 409

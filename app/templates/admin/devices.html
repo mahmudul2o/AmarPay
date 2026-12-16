@@ -1,0 +1,82 @@
+{% extends "admin/layout.html" %}
+{% block title %}Devices · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Companion phones</p>
+    <h1>Devices</h1>
+    <p>Pair an Android phone by scanning a QR code in the AmarPay app.</p>
+  </div>
+</section>
+
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+<section class="panel">
+  <div class="panel-heading"><h2>Pair a new phone</h2></div>
+  <form method="post" action="/admin/devices" class="admin-form inline-form">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <label class="field">
+      <span>Phone name</span>
+      <input type="text" name="name" value="{{ form.name }}" placeholder="Xiaomi 11 Lite" required maxlength="120">
+    </label>
+    <label class="field">
+      <span>Server URL for the phone</span>
+      <input type="url" name="server_url" value="{{ form.server_url }}" placeholder="https://pay.example.com" required>
+    </label>
+    <button type="submit" class="primary-button">Generate QR code</button>
+  </form>
+  <p class="small-note">
+    For USB testing with <code>adb reverse tcp:8000 tcp:8000</code>, keep <code>http://127.0.0.1:8000</code>.
+    For live use over mobile data/Wi-Fi, use your public <code>https://</code> URL.
+  </p>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><h2>Registered phones</h2></div>
+  {% if devices %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Platform</th>
+            <th>Last seen</th>
+            <th>Created</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for device in devices %}
+            <tr>
+              <td>{{ device.name }}</td>
+              <td>{{ device.platform }}</td>
+              <td>{{ device.last_seen_at|dt if device.last_seen_at else 'Never' }}</td>
+              <td>{{ device.created_at|dt }}</td>
+              <td>
+                <span class="status-pill status-{{ device.status }}">
+                  {{ device.status|status_label }}
+                </span>
+              </td>
+              <td class="row-actions">
+                {% if device.status == 'active' %}
+                  <a class="link-button" href="/admin/devices/{{ device.id }}/pair">Pair again</a>
+                  <form method="post" action="/admin/devices/{{ device.id }}/revoke"
+                        onsubmit="return confirm('Revoke this phone? It will immediately stop uploading SMS and reading invoices.');">
+                    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                    <button type="submit" class="link-button">Revoke</button>
+                  </form>
+                {% else %}
+                  <span class="muted">—</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">No phones paired yet. Generate a QR code above and scan it in the app.</p>
+  {% endif %}
+</section>
+{% endblock %}

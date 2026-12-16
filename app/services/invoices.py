@@ -101,6 +101,18 @@ def create_device(db: Session, *, name: str, platform: str = "android") -> tuple
     return device, token
 
 
+def rotate_device_token(db: Session, device: Device) -> str:
+    """Issue a fresh token for an active phone and invalidate the old one."""
+
+    if device.status != DeviceStatus.ACTIVE.value:
+        raise ValueError("Only an active phone can be paired again.")
+
+    token = generate_device_token()
+    device.token_hash = hash_token(token)
+    db.flush()
+    return token
+
+
 def get_invoice_by_token(db: Session, token: str) -> Invoice | None:
     return db.scalar(select(Invoice).where(Invoice.public_token == token))
 
