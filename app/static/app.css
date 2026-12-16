@@ -1019,11 +1019,14 @@ code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
 }
 .qr-box svg {
   display: block;
   width: 240px;
-  height: 240px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
 }
 .qr-details {
   display: grid;

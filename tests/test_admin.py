@@ -587,6 +587,7 @@ def test_admin_can_create_device_qr_and_revoke(client, db):
     )
     assert created.status_code == 200
     assert "<svg" in created.text
+    assert 'viewBox="' in created.text
     assert "amarpay://pair?server=https%3A%2F%2Fpay.example.com" in created.text
 
     device = db.scalar(select(Device))

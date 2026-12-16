@@ -104,7 +104,14 @@
     <string name="setup_title">Pair this phone</string>
     <string name="setup_body">Open Devices (/admin/devices) on your AmarPay dashboard and scan the pairing QR code.</string>
     <string name="setup_action">Scan pairing QR</string>
-    <string name="qr_scan_prompt">Point the camera at the AmarPay device QR code</string>
+    <string name="qr_scan_title">Scan pairing QR</string>
+    <string name="qr_scan_hint">Point the camera at the QR code shown on /admin/devices. It fills in the server and device token for you.</string>
+    <string name="qr_torch_on">Turn torch on</string>
+    <string name="qr_torch_off">Turn torch off</string>
+    <string name="qr_camera_title">Camera access needed</string>
+    <string name="qr_camera_body">Allow camera access to scan the pairing QR code. You can also enter the server URL and token under Manual setup.</string>
+    <string name="qr_allow_camera">Allow camera</string>
+    <string name="qr_open_settings">Open app settings</string>
     <string name="notice_qr_invalid">That QR code is not an AmarPay pairing code.</string>
     <string name="unauthorized_title">This phone lost access</string>
     <string name="unauthorized_body">The device token was rejected or revoked. Paste a fresh token in Settings.</string>
