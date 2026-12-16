@@ -154,6 +154,96 @@ img { max-width: 100%; }
   text-overflow: ellipsis;
 }
 
+/* Language switch + 15-minute timer */
+html[lang="bn"] .payment-body {
+  --gw-font: 'Hind Siliguri', 'Plus Jakarta Sans', ui-sans-serif, system-ui,
+    -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+html[lang="bn"] .only-en,
+html[lang="en"] .only-bn { display: none !important; }
+
+.gateway-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gateway-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.25);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.gateway-timer-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #6ee7b7;
+  animation: gateway-pulse 2s ease-in-out infinite;
+}
+
+.gateway-timer.is-expired { color: #fca5a5; }
+.gateway-timer.is-expired .gateway-timer-dot {
+  background: #f87171;
+  animation: none;
+}
+
+@keyframes gateway-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.gateway-lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.25);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.95);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+.gateway-lang-toggle:hover { background: rgba(0, 0, 0, 0.35); }
+.gateway-lang-toggle:active { transform: scale(0.95); }
+
+.gateway-lang-pill {
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.95);
+  transition: background 0.18s ease, color 0.18s ease;
+  white-space: nowrap;
+}
+.gateway-lang-pill.is-active {
+  background: #ffffff;
+  color: #1e3a8a;
+}
+#langPillEn.is-active {
+  font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+}
+
 /* --------------------------------------------------------------------------
    Invoice summary
    -------------------------------------------------------------------------- */
@@ -761,7 +851,12 @@ img { max-width: 100%; }
   transition: transform 0.18s ease, background 0.18s ease;
 }
 .recipient-copy:active { transform: scale(0.96); }
-.recipient-copy.is-copied { background: #059669; }
+.recipient-copy.is-copied { background: #059669 !important; color: #ffffff !important; }
+
+.copy-label { display: inline-flex; align-items: center; }
+.copy-done { display: none; }
+.recipient-copy.is-copied .copy-default { display: none !important; }
+.recipient-copy.is-copied .copy-done { display: inline; }
 
 .recipient-bkash { background: #fff5f9; border-color: #f9cee2; }
 .recipient-bkash .recipient-copy { background: #e2136e; }
@@ -956,6 +1051,14 @@ img { max-width: 100%; }
 .submit-button:hover { background: #253247; }
 .submit-button:active { transform: scale(0.99); }
 .submit-button:disabled { opacity: 0.7; cursor: progress; }
+
+.submit-busy-label {
+  display: none;
+  align-items: center;
+  gap: 8px;
+}
+.submit-button.is-busy .submit-label { display: none; }
+.submit-button.is-busy .submit-busy-label { display: inline-flex; }
 
 .submit-spinner { width: 16px; height: 16px; animation: gateway-spin 0.8s linear infinite; }
 

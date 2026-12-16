@@ -232,3 +232,18 @@ def test_receipt_shows_the_payment(client, db, invoice_bundle):
     assert "Amount" in response.text
     assert "৳1,500.00" in response.text
     assert "Manual payment" in response.text
+
+
+def test_invoice_page_defaults_to_bangla_with_timer_and_language_toggle(
+    client, invoice_bundle
+):
+    invoice, _account = invoice_bundle
+
+    response = client.get(f"/i/{invoice.public_token}")
+
+    assert response.status_code == 200
+    assert '<html lang="bn">' in response.text
+    assert 'id="countdownTimer"' in response.text
+    assert 'id="langToggleBtn"' in response.text
+    assert "মোবাইল ব্যাংকিং বেছে নিন" in response.text
+    assert "invoice.js" in response.text

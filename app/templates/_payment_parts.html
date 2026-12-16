@@ -1,4 +1,22 @@
-{% macro gateway_header(subtitle="Simple & secure payments") %}
+{% macro t(bn, en) -%}
+<span class="only-bn">{{ bn }}</span><span class="only-en">{{ en }}</span>
+{%- endmacro %}
+
+{% macro provider_name(provider) -%}
+{%- set names = {
+  'bkash': ('বিকাশ', 'bKash'),
+  'nagad': ('নগদ', 'Nagad'),
+  'upay': ('উপায়', 'Upay'),
+  'rocket': ('রকেট', 'Rocket')
+} -%}
+{%- if provider in names -%}
+<span class="only-bn">{{ names[provider][0] }}</span><span class="only-en">{{ names[provider][1] }}</span>
+{%- else -%}
+{{ provider|provider_label }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro gateway_header(subtitle_bn="নিরাপদ ও সহজ পেমেন্ট", subtitle_en="Simple & secure payments") %}
 <header class="gateway-header">
   <div class="gateway-grid-overlay" aria-hidden="true"></div>
   <div class="gateway-header-row">
@@ -18,8 +36,27 @@
       </span>
       <span class="gateway-brand-text">
         <span class="gateway-title">AmarPay</span>
-        <span class="gateway-subtitle">{{ subtitle }}</span>
+        <span class="gateway-subtitle">
+          <span class="only-bn">{{ subtitle_bn }}</span><span class="only-en">{{ subtitle_en }}</span>
+        </span>
       </span>
+    </div>
+
+    <div class="gateway-header-tools">
+      <div class="gateway-timer" role="timer">
+        <span class="gateway-timer-dot" aria-hidden="true"></span>
+        <span id="countdownTimer">১৫:০০</span>
+      </div>
+
+      <button
+        type="button"
+        id="langToggleBtn"
+        class="gateway-lang-toggle"
+        aria-label="ভাষা পরিবর্তন করুন / Switch language"
+      >
+        <span id="langPillBn" class="gateway-lang-pill is-active">বাংলা</span>
+        <span id="langPillEn" class="gateway-lang-pill">EN</span>
+      </button>
     </div>
   </div>
 </header>
@@ -30,11 +67,11 @@
   <div class="invoice-summary">
     <div class="invoice-summary-left">
       <span class="invoice-number-pill">#{{ invoice.invoice_number }}</span>
-      <span class="invoice-total-label">Amount payable</span>
+      <span class="invoice-total-label">{{ t("পরিশোধযোগ্য পরিমাণ", "Amount payable") }}</span>
     </div>
     <div class="invoice-summary-right">
       <span class="invoice-total-amount">{{ invoice.amount_poisha|bdt }}</span>
-      <span class="invoice-total-hint">Send the exact amount</span>
+      <span class="invoice-total-hint">{{ t("সঠিক পরিমাণ পাঠান", "Send the exact amount") }}</span>
     </div>
   </div>
 </div>
