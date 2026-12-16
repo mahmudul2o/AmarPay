@@ -301,12 +301,25 @@ def submit_payment(
         )
 
     duplicate = db.scalar(
-        select(PaymentSubmission).where(
-            PaymentSubmission.payment_account_id == account.id,
-            PaymentSubmission.transaction_id == trx,
-        )
+        select(PaymentSubmission).where(PaymentSubmission.transaction_id == trx)
     )
     if duplicate is not None:
+        duplicate_invoice = db.get(Invoice, duplicate.invoice_id)
+        from app.services.review import record_audit
+
+        record_audit(
+            db,
+            actor="public",
+            action="submission.duplicate_rejected",
+            target_type="invoice",
+            target_id=invoice.id,
+            detail=(
+                f"Rejected duplicate TrxID {trx} for {invoice.invoice_number}; "
+                f"already submitted on {duplicate_invoice.invoice_number if duplicate_invoice else duplicate.invoice_id}."
+            ),
+            ip=client_ip,
+        )
+        db.commit()
         return templates.TemplateResponse(
             request=request,
             name="pay.html",
@@ -315,7 +328,7 @@ def submit_payment(
                 "invoice": invoice,
                 "account": account,
                 "form": {"sender_number": sender, "transaction_id": trx},
-                "error": "This transaction ID was already submitted for this wallet.",
+                "error": "This transaction ID has already been submitted and cannot be used again.",
                 "deadline_ms": _deadline_ms(invoice),
                 "remaining_seconds": _remaining_seconds(invoice),
             },

@@ -373,3 +373,54 @@ def test_submitting_after_the_window_is_rejected(client, db, invoice_bundle):
     db.expire_all()
     assert db.get(Invoice, invoice.id).status == InvoiceStatus.CANCELLED.value
     assert db.scalar(select(PaymentSubmission)) is None
+
+def test_duplicate_transaction_id_is_rejected_across_invoices_and_wallets(
+    client, db, invoice_bundle
+):
+    invoice, account = invoice_bundle
+    first = client.post(
+        f"/i/{invoice.public_token}/pay/{account.id}",
+        data={"transaction_id": "Reused-Trx-123"},
+        follow_redirects=False,
+    )
+    assert first.status_code == 303
+    db.expire_all()
+    first_submission = db.scalar(select(PaymentSubmission))
+    assert first_submission is not None
+    assert first_submission.transaction_id == "REUSEDTRX123"
+
+    from app.services.invoices import add_payment_account, create_invoice
+
+    second_invoice = create_invoice(
+        db,
+        client_name="Second Client",
+        description="Another job",
+        amount_poisha=150000,
+    )
+    second_account = add_payment_account(
+        db,
+        provider="nagad",
+        label="Nagad personal",
+        account_number="01800000000",
+        account_holder="Test Owner",
+        sort_order=2,
+    )
+    db.commit()
+
+    duplicate = client.post(
+        f"/i/{second_invoice.public_token}/pay/{second_account.id}",
+        data={"transaction_id": "reused trx 123"},
+    )
+
+    assert duplicate.status_code == 400
+    assert "already been submitted" in duplicate.text
+    db.expire_all()
+    assert db.scalar(select(func.count()).select_from(PaymentSubmission)) == 1
+    assert db.get(Invoice, second_invoice.id).status != InvoiceStatus.PAYMENT_SUBMITTED.value
+    from app.models import AuditLog
+
+    audit = db.scalar(
+        select(AuditLog).where(AuditLog.action == "submission.duplicate_rejected")
+    )
+    assert audit is not None
+    assert "REUSEDTRX123" in (audit.detail or "")

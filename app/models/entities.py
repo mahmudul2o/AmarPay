@@ -105,9 +105,7 @@ class PaymentAccount(Base):
 class PaymentSubmission(Base):
     __tablename__ = "payment_submissions"
     __table_args__ = (
-        UniqueConstraint(
-            "payment_account_id", "transaction_id", name="uq_submission_account_trx"
-        ),
+        UniqueConstraint("transaction_id", name="uq_submission_trx"),
         CheckConstraint("amount_poisha > 0", name="ck_submission_amount_positive"),
     )
 
@@ -117,7 +115,7 @@ class PaymentSubmission(Base):
         ForeignKey("payment_accounts.id"), index=True
     )
     sender_number: Mapped[str] = mapped_column(String(32))
-    transaction_id: Mapped[str] = mapped_column(String(80), index=True)
+    transaction_id: Mapped[str] = mapped_column(String(80))
     amount_poisha: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(
         String(32), default=SubmissionStatus.PENDING.value, index=True
