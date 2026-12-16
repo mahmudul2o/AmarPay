@@ -1,5 +1,10 @@
 package bd.amarpay.companion
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,15 +30,23 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 @Composable
 fun SettingsScreen(
@@ -42,6 +55,15 @@ fun SettingsScreen(
     canReadSms: Boolean,
     onRequestPermissions: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(isBatteryOptimizationDisabled(context))
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        ignoringBatteryOpt = isBatteryOptimizationDisabled(context)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -62,6 +84,11 @@ fun SettingsScreen(
             canReceiveSms = canReceiveSms,
             canReadSms = canReadSms,
             onRequestPermissions = onRequestPermissions,
+        )
+
+        BackgroundDeliveryCard(
+            ignoringBatteryOpt = ignoringBatteryOpt,
+            onOpenBatterySettings = { openBatterySettings(context) },
         )
 
         QueueCard(viewModel)
@@ -169,6 +196,10 @@ private fun UnauthorizedCard() {
 
 @Composable
 private fun ConnectionCard(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val launchQrScanner = rememberQrPairingLauncher(viewModel)
+    var showManual by remember { mutableStateOf(false) }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -181,48 +212,96 @@ private fun ConnectionCard(viewModel: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            OutlinedTextField(
-                value = viewModel.serverUrl,
-                onValueChange = viewModel::updateServerUrl,
-                label = { Text(stringResource(R.string.field_server)) },
-                placeholder = { Text(stringResource(R.string.field_server_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = viewModel.deviceToken,
-                onValueChange = viewModel::updateDeviceToken,
-                label = { Text(stringResource(R.string.field_token)) },
-                placeholder = { Text(stringResource(R.string.field_token_hint)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
-                    onClick = { viewModel.save() },
+                    onClick = launchQrScanner,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.action_save))
+                    Text(stringResource(R.string.action_scan_qr))
                 }
-                OutlinedButton(
-                    onClick = viewModel::testConnection,
-                    enabled = !viewModel.busy,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (viewModel.busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
+                if (viewModel.isConfigured) {
+                    OutlinedButton(
+                        onClick = viewModel::testConnection,
+                        enabled = !viewModel.busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (viewModel.busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Text(stringResource(R.string.action_test))
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { showManual = !showManual }) {
+                    Text(
+                        stringResource(
+                            if (showManual) R.string.action_hide_manual else R.string.action_manual_setup,
+                        ),
+                    )
+                }
+                if (showManual) {
+                    TextButton(
+                        onClick = {
+                            viewModel.applyPairingText(readClipboardText(context))
+                        },
+                    ) {
+                        Text(stringResource(R.string.action_paste_pairing))
+                    }
+                }
+            }
+
+            if (showManual) {
+                OutlinedTextField(
+                    value = viewModel.serverUrl,
+                    onValueChange = viewModel::updateServerUrl,
+                    label = { Text(stringResource(R.string.field_server)) },
+                    placeholder = { Text(stringResource(R.string.field_server_hint)) },
+                    supportingText = if (!BuildConfig.DEBUG) {
+                        { Text(stringResource(R.string.field_server_https_required)) }
                     } else {
+                        null
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = viewModel.deviceToken,
+                    onValueChange = viewModel::updateDeviceToken,
+                    label = { Text(stringResource(R.string.field_token)) },
+                    placeholder = { Text(stringResource(R.string.field_token_hint)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = { viewModel.save() },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::testConnection,
+                        enabled = !viewModel.busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(stringResource(R.string.action_test))
                     }
                 }
@@ -308,6 +387,54 @@ private fun SmsAccessCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundDeliveryCard(
+    ignoringBatteryOpt: Boolean,
+    onOpenBatterySettings: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionTitle(stringResource(R.string.settings_section_background))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (ignoringBatteryOpt) Icons.Filled.Check else Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = if (ignoringBatteryOpt) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+                Text(
+                    text = stringResource(
+                        if (ignoringBatteryOpt) {
+                            R.string.battery_unrestricted
+                        } else {
+                            R.string.battery_restricted
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (!ignoringBatteryOpt) {
+                OutlinedButton(
+                    onClick = onOpenBatterySettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_battery_settings))
+                }
             }
         }
     }
@@ -404,3 +531,23 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun relativeTimeText(epochMillis: Long): String =
     relativeTime(java.time.Instant.ofEpochMilli(epochMillis)).orEmpty()
+
+private fun isBatteryOptimizationDisabled(context: Context): Boolean {
+    val manager = context.getSystemService(PowerManager::class.java) ?: return true
+    return manager.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun openBatterySettings(context: Context) {
+    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun readClipboardText(context: Context): String? {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        ?: return null
+    val clip = manager.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).coerceToText(context)?.toString()
+}

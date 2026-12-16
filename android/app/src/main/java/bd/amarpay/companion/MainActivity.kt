@@ -1,5 +1,6 @@
 package bd.amarpay.companion
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
+        handlePairingIntent(intent)
         setContent {
             AmarPayTheme {
                 CompanionScreen(viewModel)
@@ -24,8 +26,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePairingIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refresh()
+    }
+
+    private fun handlePairingIntent(intent: Intent?) {
+        val data = intent?.dataString ?: return
+        val config = PairingLink.parse(data) ?: return
+        viewModel.applyPairing(config)
     }
 }

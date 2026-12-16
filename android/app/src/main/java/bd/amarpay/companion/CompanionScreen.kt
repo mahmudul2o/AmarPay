@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,11 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -34,11 +38,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -83,12 +91,25 @@ import java.util.Locale
 
 private enum class AppSection { Invoices, Settings }
 
+private data class PendingDecision(
+    val review: ReviewItem,
+    val approve: Boolean,
+)
+
+private val INVOICE_FILTERS = listOf(
+    "all" to R.string.filter_all,
+    "open" to R.string.filter_open,
+    "paid" to R.string.filter_paid,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompanionScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
     var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
     val section = AppSection.entries[sectionIndex]
+    val selectedInvoice = viewModel.selectedInvoiceNumber
+    var showCreateInvoice by remember { mutableStateOf(false) }
 
     var canReceiveSms by remember {
         mutableStateOf(hasPermission(context, Manifest.permission.RECEIVE_SMS))
@@ -111,15 +132,17 @@ fun CompanionScreen(viewModel: MainViewModel) {
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(section, lifecycleOwner) {
+    LaunchedEffect(section, selectedInvoice, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                if (section == AppSection.Invoices) {
+                if (section == AppSection.Invoices && selectedInvoice == null) {
                     viewModel.loadOverview()
                     delay(15_000)
-                } else {
+                } else if (section == AppSection.Settings) {
                     viewModel.refreshStatus()
                     delay(3_000)
+                } else {
+                    delay(15_000)
                 }
             }
         }
@@ -132,8 +155,31 @@ fun CompanionScreen(viewModel: MainViewModel) {
         viewModel.consumeNotice()
     }
 
-    BackHandler(enabled = section == AppSection.Settings) {
-        sectionIndex = AppSection.Invoices.ordinal
+    BackHandler(enabled = section == AppSection.Settings || selectedInvoice != null) {
+        if (section == AppSection.Settings) {
+            sectionIndex = AppSection.Invoices.ordinal
+        } else {
+            viewModel.closeInvoice()
+        }
+    }
+
+    if (showCreateInvoice) {
+        CreateInvoiceDialog(
+            busy = viewModel.creatingInvoice,
+            onDismiss = { showCreateInvoice = false },
+            onCreate = { clientName, description, amount, phone, email ->
+                viewModel.createInvoice(
+                    clientName = clientName,
+                    description = description,
+                    amount = amount,
+                    clientPhone = phone,
+                    clientEmail = email,
+                ) { created ->
+                    showCreateInvoice = false
+                    viewModel.openInvoice(created.number)
+                }
+            },
+        )
     }
 
     Scaffold(
@@ -141,16 +187,24 @@ fun CompanionScreen(viewModel: MainViewModel) {
             TopAppBar(
                 title = {
                     Text(
-                        if (section == AppSection.Invoices) {
-                            stringResource(R.string.app_name)
-                        } else {
-                            stringResource(R.string.action_settings)
+                        when {
+                            section == AppSection.Settings -> stringResource(R.string.action_settings)
+                            selectedInvoice != null -> selectedInvoice
+                            else -> stringResource(R.string.app_name)
                         },
                     )
                 },
                 navigationIcon = {
-                    if (section == AppSection.Settings) {
-                        IconButton(onClick = { sectionIndex = AppSection.Invoices.ordinal }) {
+                    if (section == AppSection.Settings || selectedInvoice != null) {
+                        IconButton(
+                            onClick = {
+                                if (section == AppSection.Settings) {
+                                    sectionIndex = AppSection.Invoices.ordinal
+                                } else {
+                                    viewModel.closeInvoice()
+                                }
+                            },
+                        ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
@@ -160,39 +214,54 @@ fun CompanionScreen(viewModel: MainViewModel) {
                 },
                 actions = {
                     if (section == AppSection.Invoices) {
-                        IconButton(onClick = { viewModel.loadOverview(showSpinner = true) }) {
+                        IconButton(
+                            onClick = {
+                                if (selectedInvoice != null) {
+                                    viewModel.openInvoice(selectedInvoice)
+                                } else {
+                                    viewModel.loadOverview(showSpinner = true)
+                                }
+                            },
+                        ) {
                             Icon(
                                 Icons.Filled.Refresh,
                                 contentDescription = stringResource(R.string.action_refresh),
                             )
                         }
-                        IconButton(onClick = { sectionIndex = AppSection.Settings.ordinal }) {
-                            Icon(
-                                Icons.Filled.Settings,
-                                contentDescription = stringResource(R.string.action_settings),
-                            )
+                        if (selectedInvoice == null) {
+                            IconButton(onClick = { sectionIndex = AppSection.Settings.ordinal }) {
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    contentDescription = stringResource(R.string.action_settings),
+                                )
+                            }
                         }
                     }
                 },
             )
         },
+        floatingActionButton = {
+            if (section == AppSection.Invoices && selectedInvoice == null && viewModel.isConfigured) {
+                FloatingActionButton(onClick = { showCreateInvoice = true }) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.action_new_invoice),
+                    )
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (section == AppSection.Invoices && viewModel.loadingOverview &&
-                viewModel.overview != null
+            if (section == AppSection.Invoices && selectedInvoice == null &&
+                viewModel.loadingOverview && viewModel.overview != null
             ) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
-            key(section) {
-                when (section) {
-                    AppSection.Invoices -> InvoicesScreen(
-                        viewModel = viewModel,
-                        onOpenSettings = { sectionIndex = AppSection.Settings.ordinal },
-                    )
-
-                    AppSection.Settings -> SettingsScreen(
+            key(section, selectedInvoice) {
+                when {
+                    section == AppSection.Settings -> SettingsScreen(
                         viewModel = viewModel,
                         canReceiveSms = canReceiveSms,
                         canReadSms = canReadSms,
@@ -207,6 +276,21 @@ fun CompanionScreen(viewModel: MainViewModel) {
                             permissionLauncher.launch(permissions.toTypedArray())
                         },
                     )
+
+                    selectedInvoice != null -> InvoiceDetailScreen(
+                        viewModel = viewModel,
+                        invoiceNumber = selectedInvoice,
+                        onOpenSettings = {
+                            viewModel.closeInvoice()
+                            sectionIndex = AppSection.Settings.ordinal
+                        },
+                    )
+
+                    else -> InvoicesScreen(
+                        viewModel = viewModel,
+                        onOpenInvoice = { viewModel.openInvoice(it) },
+                        onOpenSettings = { sectionIndex = AppSection.Settings.ordinal },
+                    )
                 }
             }
         }
@@ -214,13 +298,20 @@ fun CompanionScreen(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun InvoicesScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
+private fun InvoicesScreen(
+    viewModel: MainViewModel,
+    onOpenInvoice: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     if (!viewModel.isConfigured) {
+        val launchQrScanner = rememberQrPairingLauncher(viewModel)
         EmptyState(
             title = stringResource(R.string.setup_title),
             body = stringResource(R.string.setup_body),
             action = stringResource(R.string.setup_action),
-            onAction = onOpenSettings,
+            onAction = launchQrScanner,
+            secondaryAction = stringResource(R.string.action_manual_setup),
+            onSecondaryAction = onOpenSettings,
         )
         return
     }
@@ -242,44 +333,45 @@ private fun InvoicesScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit)
     }
 
     val reviews = overview.reviews
-    val invoices = overview.invoices
-    var pendingApproval by remember { mutableStateOf<ReviewItem?>(null) }
+    val unmatched = overview.unmatched
+    val filteredInvoices = overview.invoices.filter {
+        InvoiceFilter.matches(it, viewModel.searchQuery)
+    }
+    var pendingDecision by remember { mutableStateOf<PendingDecision?>(null) }
+    var linkingEvent by remember { mutableStateOf<SmsEventItem?>(null) }
 
-    pendingApproval?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingApproval = null },
-            title = { Text(stringResource(R.string.dialog_approve_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.dialog_approve_body,
-                        item.invoiceNumber,
-                        money(item.amountBdt),
-                        item.senderNumber.ifBlank { item.providerLabel },
+    pendingDecision?.let { pending ->
+        ReviewDecisionDialog(
+            pending = pending,
+            onDismiss = { pendingDecision = null },
+            onConfirm = { note ->
+                pendingDecision = null
+                viewModel.decide(pending.review, approve = pending.approve, note = note)
+            },
+        )
+    }
+
+    linkingEvent?.let { event ->
+        AssignUnmatchedDialog(
+            event = event,
+            openInvoices = InvoiceFilter.openInvoices(overview.invoices),
+            onDismiss = { linkingEvent = null },
+            onPick = { invoice ->
+                linkingEvent = null
+                viewModel.openInvoice(
+                    invoice.number,
+                    ManualPaymentPrefill(
+                        method = "wallet",
+                        reference = event.transactionId.orEmpty(),
                     ),
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingApproval = null
-                        viewModel.decide(item, approve = true)
-                    },
-                ) {
-                    Text(stringResource(R.string.action_approve))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingApproval = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
             },
         )
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "summary") {
@@ -314,8 +406,24 @@ private fun InvoicesScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit)
                     review = review,
                     deciding = viewModel.decidingId == review.submissionId,
                     enabled = viewModel.decidingId == null,
-                    onApprove = { pendingApproval = review },
-                    onReject = { viewModel.decide(review, approve = false) },
+                    onApprove = { pendingDecision = PendingDecision(review, approve = true) },
+                    onReject = { pendingDecision = PendingDecision(review, approve = false) },
+                )
+            }
+        }
+
+        if (unmatched.isNotEmpty()) {
+            item(key = "unmatched-header") {
+                SectionHeader(
+                    title = stringResource(R.string.section_unmatched),
+                    count = overview.summary.unmatchedCount,
+                )
+            }
+            items(unmatched, key = { "unmatched-${it.eventId}" }) { event ->
+                SmsEventCard(
+                    event = event,
+                    hint = stringResource(R.string.unmatched_tap_hint),
+                    onClick = { linkingEvent = event },
                 )
             }
         }
@@ -323,20 +431,302 @@ private fun InvoicesScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit)
         item(key = "invoices-header") {
             SectionHeader(
                 title = stringResource(R.string.section_invoices),
-                count = invoices.size,
+                count = filteredInvoices.size,
             )
         }
 
-        if (invoices.isEmpty()) {
+        item(key = "invoice-search") {
+            OutlinedTextField(
+                value = viewModel.searchQuery,
+                onValueChange = viewModel::updateSearchQuery,
+                placeholder = { Text(stringResource(R.string.search_invoices_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (viewModel.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.updateSearchQuery("") }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_clear),
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item(key = "invoice-filters") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                INVOICE_FILTERS.forEach { (key, labelRes) ->
+                    FilterChip(
+                        selected = viewModel.invoiceFilter == key,
+                        onClick = { viewModel.setFilter(key) },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
+        }
+
+        if (filteredInvoices.isEmpty()) {
             item(key = "invoices-empty") {
-                HintRow(stringResource(R.string.invoices_empty))
+                HintRow(
+                    if (viewModel.searchQuery.isNotBlank()) {
+                        stringResource(R.string.invoices_search_empty, viewModel.searchQuery.trim())
+                    } else {
+                        stringResource(R.string.invoices_empty)
+                    },
+                )
             }
         } else {
-            items(invoices, key = { "invoice-${it.number}" }) { invoice ->
-                InvoiceCard(invoice)
+            items(filteredInvoices, key = { "invoice-${it.number}" }) { invoice ->
+                InvoiceCard(invoice = invoice, onClick = { onOpenInvoice(invoice.number) })
+            }
+        }
+
+        if (overview.hasMore) {
+            item(key = "load-more") {
+                OutlinedButton(
+                    onClick = { viewModel.loadMoreInvoices() },
+                    enabled = !viewModel.loadingMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (viewModel.loadingMore) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.action_load_more))
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ReviewDecisionDialog(
+    pending: PendingDecision,
+    onDismiss: () -> Unit,
+    onConfirm: (note: String?) -> Unit,
+) {
+    var note by remember(pending) { mutableStateOf("") }
+    val item = pending.review
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (pending.approve) R.string.dialog_approve_title else R.string.dialog_reject_title,
+                ),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (pending.approve) {
+                        stringResource(
+                            R.string.dialog_approve_body,
+                            item.invoiceNumber,
+                            money(item.amountBdt),
+                            item.senderNumber.ifBlank { item.providerLabel },
+                        )
+                    } else {
+                        stringResource(
+                            R.string.dialog_reject_body,
+                            item.invoiceNumber,
+                            money(item.amountBdt),
+                        )
+                    },
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(stringResource(R.string.field_decision_note)) },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(note.trim().ifBlank { null }) }) {
+                Text(
+                    stringResource(
+                        if (pending.approve) R.string.action_approve else R.string.action_reject,
+                    ),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AssignUnmatchedDialog(
+    event: SmsEventItem,
+    openInvoices: List<InvoiceSummary>,
+    onDismiss: () -> Unit,
+    onPick: (InvoiceSummary) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.assign_sms_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val summary = listOfNotNull(
+                    event.amountBdt?.let { money(it) },
+                    event.transactionId?.let { "TrxID $it" },
+                ).joinToString(" · ")
+                if (summary.isNotBlank()) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                if (openInvoices.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.assign_sms_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    openInvoices.take(8).forEach { invoice ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(invoice) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = invoice.clientName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = invoice.number,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = money(invoice.amountBdt),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun CreateInvoiceDialog(
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onCreate: (
+        clientName: String,
+        description: String,
+        amount: String,
+        phone: String?,
+        email: String?,
+    ) -> Unit,
+) {
+    var clientName by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.create_invoice_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = clientName,
+                    onValueChange = { clientName = it },
+                    label = { Text(stringResource(R.string.field_client_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text(stringResource(R.string.field_description)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text(stringResource(R.string.field_amount_bdt)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text(stringResource(R.string.field_client_phone)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text(stringResource(R.string.field_client_email)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    onCreate(
+                        clientName,
+                        description,
+                        amount,
+                        phone.trim().ifBlank { null },
+                        email.trim().ifBlank { null },
+                    )
+                },
+            ) {
+                Text(stringResource(R.string.action_create))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -364,7 +754,14 @@ private fun SummaryCard(overview: Overview, lastLoadedAt: Long) {
             )
 
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Stat(
+                    value = money(overview.summary.collectedTodayBdt),
+                    label = stringResource(R.string.dashboard_collected_today),
+                )
                 Stat(
                     value = overview.awaitingCount.toString(),
                     label = stringResource(R.string.dashboard_awaiting),
@@ -376,6 +773,14 @@ private fun SummaryCard(overview: Overview, lastLoadedAt: Long) {
                 Stat(
                     value = overview.paidCount.toString(),
                     label = stringResource(R.string.dashboard_paid),
+                )
+            }
+
+            if (overview.summary.unmatchedCount > 0) {
+                Text(
+                    text = "${stringResource(R.string.dashboard_unmatched)}: ${overview.summary.unmatchedCount}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
 
@@ -458,6 +863,10 @@ private fun ReviewCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            review.evidence?.let { evidence ->
+                EvidenceBlock(evidence)
+            }
+
             relativeTime(review.submittedAt)?.let { ago ->
                 Text(
                     text = ago,
@@ -515,10 +924,170 @@ private fun ReviewCard(
 }
 
 @Composable
-private fun InvoiceCard(invoice: InvoiceSummary) {
+private fun EvidenceBlock(evidence: ReviewEvidence) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val sms = evidence.sms
+            if (evidence.smsFound && sms != null) {
+                Text(
+                    text = stringResource(
+                        R.string.evidence_sms_matched,
+                        sms.amountBdt?.let { money(it) } ?: "—",
+                        sms.transactionId ?: "—",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                val balanceText = when {
+                    sms.balanceBeforeBdt != null && sms.balanceBdt != null ->
+                        stringResource(
+                            R.string.evidence_balance_change,
+                            money(sms.balanceBeforeBdt),
+                            money(sms.balanceBdt),
+                        )
+                    sms.balanceBdt != null ->
+                        stringResource(R.string.evidence_balance_only, money(sms.balanceBdt))
+                    else -> null
+                }
+                if (balanceText != null) {
+                    Text(
+                        text = balanceText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (evidence.senderMatches == false && !sms.senderNumber.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.evidence_sender_mismatch, sms.senderNumber),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.evidence_sms_missing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            evidence.amountDifferenceBdt?.let { diff ->
+                Text(
+                    text = stringResource(R.string.evidence_amount_diff, money(diff)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SmsEventCard(
+    event: SmsEventItem,
+    hint: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val cardModifier = if (onClick != null) {
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Card(
+        modifier = cardModifier,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = event.amountBdt?.let { money(it) } ?: event.senderId,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Pill(text = event.providerLabel, color = MaterialTheme.colorScheme.secondary)
+            }
+
+            val meta = listOfNotNull(
+                event.transactionId?.let { stringResource(R.string.review_trx, it) },
+                event.senderNumber?.let { stringResource(R.string.review_sender, it) },
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val balanceText = when {
+                event.balanceBeforeBdt != null && event.balanceBdt != null ->
+                    stringResource(
+                        R.string.evidence_balance_change,
+                        money(event.balanceBeforeBdt),
+                        money(event.balanceBdt),
+                    )
+                event.balanceBdt != null ->
+                    stringResource(R.string.evidence_balance_only, money(event.balanceBdt))
+                else -> null
+            }
+            if (balanceText != null) {
+                Text(
+                    text = balanceText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            event.matchNote?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            relativeTime(event.receivedAt)?.let { ago ->
+                Text(
+                    text = ago,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvoiceCard(invoice: InvoiceSummary, onClick: () -> Unit) {
     val accent = statusColor(invoice.status)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -582,7 +1151,7 @@ private fun InvoiceCard(invoice: InvoiceSummary) {
 }
 
 @Composable
-private fun Pill(text: String, color: Color) {
+internal fun Pill(text: String, color: Color) {
     Surface(
         shape = CircleShape,
         color = color.copy(alpha = 0.14f),
@@ -597,7 +1166,7 @@ private fun Pill(text: String, color: Color) {
 }
 
 @Composable
-private fun SectionHeader(title: String, count: Int) {
+internal fun SectionHeader(title: String, count: Int) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -620,7 +1189,7 @@ private fun SectionHeader(title: String, count: Int) {
 }
 
 @Composable
-private fun HintRow(text: String) {
+internal fun HintRow(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
@@ -689,7 +1258,7 @@ private fun ErrorCard(
 }
 
 @Composable
-private fun ErrorState(
+internal fun ErrorState(
     message: String,
     unauthorized: Boolean,
     onRetry: () -> Unit,
@@ -738,7 +1307,7 @@ private fun ErrorState(
 }
 
 @Composable
-private fun LoadingState() {
+internal fun LoadingState(message: String? = null) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -747,7 +1316,7 @@ private fun LoadingState() {
         CircularProgressIndicator()
         Spacer(Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.loading_invoices),
+            text = message ?: stringResource(R.string.loading_invoices),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -755,7 +1324,14 @@ private fun LoadingState() {
 }
 
 @Composable
-private fun EmptyState(title: String, body: String, action: String, onAction: () -> Unit) {
+private fun EmptyState(
+    title: String,
+    body: String,
+    action: String,
+    onAction: () -> Unit,
+    secondaryAction: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -772,14 +1348,21 @@ private fun EmptyState(title: String, body: String, action: String, onAction: ()
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onAction) {
-            Text(action)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onAction) {
+                Text(action)
+            }
+            if (secondaryAction != null && onSecondaryAction != null) {
+                OutlinedButton(onClick = onSecondaryAction) {
+                    Text(secondaryAction)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun statusLabel(status: String): String = when (status) {
+internal fun statusLabel(status: String): String = when (status) {
     "draft" -> stringResource(R.string.status_draft)
     "sent" -> stringResource(R.string.status_sent)
     "awaiting_payment" -> stringResource(R.string.status_awaiting_payment)
@@ -792,7 +1375,7 @@ private fun statusLabel(status: String): String = when (status) {
 }
 
 @Composable
-private fun statusColor(status: String): Color {
+internal fun statusColor(status: String): Color {
     val amber = if (isSystemInDarkTheme()) Color(0xFFFFB74D) else Color(0xFF8A5300)
     return when (status) {
         "paid" -> MaterialTheme.colorScheme.primary
@@ -803,12 +1386,12 @@ private fun statusColor(status: String): Color {
     }
 }
 
-private fun money(amount: String): String {
+internal fun money(amount: String): String {
     val value = amount.toBigDecimalOrNull() ?: BigDecimal.ZERO
     return "৳ " + MONEY_FORMAT.format(value)
 }
 
-private fun formatDate(isoDate: String): String =
+internal fun formatDate(isoDate: String): String =
     runCatching {
         LocalDate.parse(isoDate)
             .format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))

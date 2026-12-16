@@ -3,12 +3,53 @@ package bd.amarpay.companion
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import java.net.URI
+import java.net.URLDecoder
+
+data class PairingConfig(
+    val serverUrl: String,
+    val deviceToken: String,
+)
+
+/**
+ * Parses deep-link or clipboard pairing URIs of the form:
+ * `amarpay://pair?server=https%3A%2F%2Fpay.example.com&token=...`
+ */
+object PairingLink {
+    fun parse(raw: String?): PairingConfig? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("amarpay", ignoreCase = true)) return null
+        val hostOrPath = (uri.host.orEmpty() + uri.path.orEmpty()).trim('/')
+        if (!hostOrPath.equals("pair", ignoreCase = true)) return null
+
+        val params = parseQuery(uri.rawQuery)
+        val server = (params["server"] ?: params["url"]).orEmpty().trim().trimEnd('/')
+        val token = params["token"].orEmpty().trim()
+        if (server.isEmpty() || token.isEmpty()) return null
+        return PairingConfig(serverUrl = server, deviceToken = token)
+    }
+
+    private fun parseQuery(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrBlank()) return emptyMap()
+        return buildMap {
+            for (pair in rawQuery.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val key = decode(pair.substring(0, eq))
+                val value = decode(pair.substring(eq + 1))
+                put(key, value)
+            }
+        }
+    }
+
+    private fun decode(value: String): String =
+        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+}
 
 /**
  * Everything the app needs to talk to the owner's own server.
- *
- * The token is created on the server with `python -m app.cli create-device`
- * and pasted here once. It is never shown again by the server.
  */
 data class AppSettings(
     val serverUrl: String = "",
@@ -20,8 +61,7 @@ data class AppSettings(
         get() = serverUrl.trim().trimEnd('/')
 
     private val hasServer: Boolean
-        get() = normalizedServerUrl.startsWith("https://") ||
-            normalizedServerUrl.startsWith("http://")
+        get() = isServerUrlAllowed(normalizedServerUrl, allowCleartext = BuildConfig.DEBUG)
 
     val isConfigured: Boolean
         get() = hasServer && deviceToken.isNotBlank()
@@ -33,6 +73,12 @@ data class AppSettings(
 
     companion object {
         const val DEFAULT_ALLOWLIST = "bkash, nagad, rocket, upay"
+
+        fun isServerUrlAllowed(url: String, allowCleartext: Boolean): Boolean {
+            val cleaned = url.trim().trimEnd('/')
+            return cleaned.startsWith("https://") ||
+                (allowCleartext && cleaned.startsWith("http://"))
+        }
     }
 }
 
@@ -40,20 +86,42 @@ class SettingsStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
-    fun load(): AppSettings = AppSettings(
-        serverUrl = prefs.getString(KEY_SERVER, "").orEmpty(),
-        deviceToken = prefs.getString(KEY_TOKEN, "").orEmpty(),
-        allowlist = prefs.getString(KEY_ALLOWLIST, AppSettings.DEFAULT_ALLOWLIST).orEmpty(),
-        autoUpload = prefs.getBoolean(KEY_AUTO_UPLOAD, true),
-    )
+    fun load(): AppSettings {
+        val token = loadDecryptedToken()
+        return AppSettings(
+            serverUrl = prefs.getString(KEY_SERVER, "").orEmpty(),
+            deviceToken = token,
+            allowlist = prefs.getString(KEY_ALLOWLIST, AppSettings.DEFAULT_ALLOWLIST).orEmpty(),
+            autoUpload = prefs.getBoolean(KEY_AUTO_UPLOAD, true),
+        )
+    }
 
     fun save(settings: AppSettings) {
+        val token = settings.deviceToken.trim()
+        val encryptedToken = if (token.isEmpty()) "" else CryptoBox.encrypt(token)
         prefs.edit {
             putString(KEY_SERVER, settings.serverUrl.trim())
-            putString(KEY_TOKEN, settings.deviceToken.trim())
+            putString(KEY_TOKEN_ENC, encryptedToken)
+            remove(KEY_TOKEN)
             putString(KEY_ALLOWLIST, settings.allowlist.trim())
             putBoolean(KEY_AUTO_UPLOAD, settings.autoUpload)
         }
+    }
+
+    private fun loadDecryptedToken(): String {
+        val enc = prefs.getString(KEY_TOKEN_ENC, null)
+        if (!enc.isNullOrEmpty()) {
+            return CryptoBox.decryptOrNull(enc).orEmpty()
+        }
+        val legacy = prefs.getString(KEY_TOKEN, null).orEmpty()
+        if (legacy.isNotEmpty()) {
+            // Migrate legacy plaintext token into encrypted storage once.
+            prefs.edit {
+                putString(KEY_TOKEN_ENC, CryptoBox.encrypt(legacy))
+                remove(KEY_TOKEN)
+            }
+        }
+        return legacy
     }
 
     var lastResult: String?
@@ -72,6 +140,7 @@ class SettingsStore(context: Context) {
         const val FILE_NAME = "amarpay_settings"
         const val KEY_SERVER = "server_url"
         const val KEY_TOKEN = "device_token"
+        const val KEY_TOKEN_ENC = "device_token_enc"
         const val KEY_ALLOWLIST = "sender_allowlist"
         const val KEY_AUTO_UPLOAD = "auto_upload"
         const val KEY_LAST_RESULT = "last_result"

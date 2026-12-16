@@ -6,7 +6,15 @@ import java.net.HttpURLConnection
 import java.time.Instant
 
 sealed interface UploadOutcome {
-    data class Accepted(val summary: String) : UploadOutcome
+    data class Accepted(
+        val summary: String,
+        val invoiceNumber: String? = null,
+        val invoiceStatus: String? = null,
+        val amountPoisha: Long? = null,
+        val transactionId: String? = null,
+    ) : UploadOutcome
+
+    data class Unauthorized(val summary: String) : UploadOutcome
     data class Rejected(val summary: String) : UploadOutcome
     data class Retry(val reason: String) : UploadOutcome
 }
@@ -24,7 +32,7 @@ class SmsApi(private val settings: AppSettings) {
             if (code !in 200..299) {
                 throw IOException("Server returned HTTP $code")
             }
-            readBody(connection, code)
+            connection.readBodyText()
         } finally {
             connection.disconnect()
         }
@@ -45,11 +53,11 @@ class SmsApi(private val settings: AppSettings) {
                     stream.write(payload.toString().toByteArray(Charsets.UTF_8))
                 }
                 val code = connection.responseCode
-                val body = readBody(connection, code)
+                val body = connection.readBodyText()
                 when {
-                    code in 200..299 -> UploadOutcome.Accepted(summarize(body))
+                    code in 200..299 -> parseAccepted(body)
                     code == 401 || code == 403 ->
-                        UploadOutcome.Rejected("Device token rejected (HTTP $code)")
+                        UploadOutcome.Unauthorized("Device token rejected (HTTP $code)")
                     code in 400..499 ->
                         UploadOutcome.Rejected("Server rejected SMS (HTTP $code): ${detail(body)}")
                     else -> UploadOutcome.Retry("Server error HTTP $code")
@@ -65,19 +73,29 @@ class SmsApi(private val settings: AppSettings) {
     private fun openConnection(path: String, method: String): HttpURLConnection =
         openRequest(settings, path, method)
 
-    private fun readBody(connection: HttpURLConnection, code: Int): String =
-        connection.readBodyText()
-
-    private fun summarize(body: String): String {
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return "Uploaded"
+    private fun parseAccepted(body: String): UploadOutcome.Accepted {
+        val json = runCatching { JSONObject(body) }.getOrNull()
+            ?: return UploadOutcome.Accepted("Uploaded")
+        val invoice = json.optString("invoice_number").takeIf { it.isNotBlank() && it != "null" }
+        val invoiceStatus = json.optString("invoice_status").takeIf { it.isNotBlank() && it != "null" }
+        val trx = json.optString("transaction_id").takeIf { it.isNotBlank() && it != "null" }
+        val amountPoisha = if (json.has("amount_poisha") && !json.isNull("amount_poisha")) {
+            json.optLong("amount_poisha")
+        } else {
+            null
+        }
         val parts = buildList {
             add(json.optString("status").ifBlank { "received" })
-            val invoice = json.optString("invoice_number")
-            if (invoice.isNotBlank()) add(invoice)
-            val invoiceStatus = json.optString("invoice_status")
-            if (invoiceStatus.isNotBlank()) add(invoiceStatus)
+            if (invoice != null) add(invoice)
+            if (invoiceStatus != null) add(invoiceStatus)
         }
-        return parts.joinToString(" · ")
+        return UploadOutcome.Accepted(
+            summary = parts.joinToString(" · "),
+            invoiceNumber = invoice,
+            invoiceStatus = invoiceStatus,
+            amountPoisha = amountPoisha,
+            transactionId = trx,
+        )
     }
 
     private fun detail(body: String): String {

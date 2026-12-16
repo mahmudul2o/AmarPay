@@ -14,29 +14,58 @@ data class QueuedSms(
 )
 
 /**
- * A small durable queue so an SMS is never lost when the phone is offline.
- * The whole queue is rewritten atomically after each change; the cap keeps
- * the file small even if the server is unreachable for a long time.
+ * Pure queue operations (deduplication and bounded FIFO buffer) kept separate
+ * from Android storage so they can be verified in fast local unit tests.
+ */
+internal object QueueBuffer {
+    const val DEFAULT_MAX_ITEMS = 200
+
+    fun enqueue(
+        existing: List<QueuedSms>,
+        sender: String,
+        message: String,
+        receivedAtMillis: Long,
+        id: String,
+        maxItems: Int = DEFAULT_MAX_ITEMS,
+    ): List<QueuedSms>? {
+        if (existing.any { it.sender == sender && it.message == message }) {
+            return null
+        }
+        val next = existing.toMutableList()
+        next += QueuedSms(
+            id = id,
+            sender = sender,
+            message = message,
+            receivedAtMillis = receivedAtMillis,
+        )
+        while (next.size > maxItems) {
+            next.removeAt(0)
+        }
+        return next
+    }
+
+    fun removeById(existing: List<QueuedSms>, id: String): List<QueuedSms> =
+        existing.filterNot { it.id == id }
+}
+
+/**
+ * Durable encrypted queue so an SMS is never lost when the phone is offline.
+ * The whole queue is encrypted via Android Keystore and rewritten atomically.
  */
 class SmsQueue(context: Context) {
     private val file = File(context.applicationContext.filesDir, FILE_NAME)
 
     fun add(sender: String, message: String, receivedAtMillis: Long): Boolean =
         synchronized(LOCK) {
-            val items = read().toMutableList()
-            if (items.any { it.sender == sender && it.message == message }) {
-                return@synchronized false
-            }
-            items += QueuedSms(
-                id = UUID.randomUUID().toString(),
+            val items = read()
+            val updated = QueueBuffer.enqueue(
+                existing = items,
                 sender = sender,
                 message = message,
                 receivedAtMillis = receivedAtMillis,
-            )
-            while (items.size > MAX_ITEMS) {
-                items.removeAt(0)
-            }
-            write(items)
+                id = UUID.randomUUID().toString(),
+            ) ?: return@synchronized false
+            write(updated)
             true
         }
 
@@ -44,7 +73,7 @@ class SmsQueue(context: Context) {
 
     fun remove(id: String) {
         synchronized(LOCK) {
-            write(read().filterNot { it.id == id })
+            write(QueueBuffer.removeById(read(), id))
         }
     }
 
@@ -52,8 +81,10 @@ class SmsQueue(context: Context) {
 
     private fun read(): List<QueuedSms> = runCatching {
         if (!file.exists()) return emptyList()
-        val array = JSONArray(file.readText())
-        buildList {
+        val raw = file.readText()
+        val plaintext = CryptoBox.decryptOrNull(raw) ?: return emptyList()
+        val array = JSONArray(plaintext)
+        val parsed = buildList {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 add(
@@ -66,6 +97,10 @@ class SmsQueue(context: Context) {
                 )
             }
         }
+        if (!CryptoBox.isEncrypted(raw) && parsed.isNotEmpty()) {
+            write(parsed)
+        }
+        parsed
     }.getOrDefault(emptyList())
 
     private fun write(items: List<QueuedSms>) {
@@ -79,8 +114,9 @@ class SmsQueue(context: Context) {
                     .put("received_at", item.receivedAtMillis),
             )
         }
+        val payload = if (items.isEmpty()) "" else CryptoBox.encrypt(array.toString())
         val temp = File(file.parentFile, "$FILE_NAME.tmp")
-        temp.writeText(array.toString())
+        temp.writeText(payload)
         if (file.exists() && !file.delete()) {
             temp.delete()
             return
@@ -94,6 +130,5 @@ class SmsQueue(context: Context) {
     private companion object {
         val LOCK = Any()
         const val FILE_NAME = "pending_sms.json"
-        const val MAX_ITEMS = 200
     }
 }
