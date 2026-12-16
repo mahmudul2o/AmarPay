@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
+**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app (invoices and phone-side decisions) configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
 **Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -339,6 +339,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 - [ ] Daily reconciliation report.
 - [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override).
 - [x] Scoped API keys and a server-to-server API for invoices and device provisioning.
+- [x] Companion app home screen with totals, invoice list, and manual approve/reject.
 - [ ] Small live pilot with one client and a low amount.
 - **Exit:** live checklist signed off; rollback documented.
 

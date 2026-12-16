@@ -1,16 +1,16 @@
 package bd.amarpay.companion
 
-import android.app.Application
 import android.Manifest
+import android.app.Application
 import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,7 +41,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var notice by mutableStateOf<String?>(null)
         private set
 
+    var overview by mutableStateOf<Overview?>(null)
+        private set
+    var overviewError by mutableStateOf<String?>(null)
+        private set
+    var unauthorized by mutableStateOf(false)
+        private set
+    var loadingOverview by mutableStateOf(false)
+        private set
+    var decidingId by mutableStateOf<Long?>(null)
+        private set
+    var lastLoadedAt by mutableLongStateOf(0L)
+        private set
+
     init {
+        isConfigured = store.load().isConfigured
         refresh()
     }
 
@@ -62,11 +76,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             lastResult = store.lastResult
             lastUploadAt = store.lastUploadAt
         }
+        loadOverview(showSpinner = overview == null)
     }
 
     /**
-     * Lightweight refresh used while the screen is visible so a background
-     * upload is reflected without reopening the app.
+     * Lightweight refresh used while the settings screen is visible so a
+     * background upload is reflected without reopening the app.
      */
     fun refreshStatus() {
         if (busy) return
@@ -75,6 +90,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pendingCount = withContext(Dispatchers.IO) { SmsQueue(app).size() }
             lastResult = store.lastResult
             lastUploadAt = store.lastUploadAt
+        }
+    }
+
+    fun loadOverview(showSpinner: Boolean = false) {
+        val settings = store.load()
+        isConfigured = settings.isConfigured
+        if (!settings.isConfigured) {
+            overview = null
+            overviewError = null
+            return
+        }
+        if (loadingOverview) return
+
+        viewModelScope.launch {
+            loadingOverview = showSpinner || overview == null
+            val result = withContext(Dispatchers.IO) { CompanionApi(settings).overview() }
+            loadingOverview = false
+            when (result) {
+                is ApiResult.Ok -> {
+                    overview = result.value
+                    overviewError = null
+                    unauthorized = false
+                    lastLoadedAt = System.currentTimeMillis()
+                }
+                is ApiResult.Failure -> {
+                    overviewError = result.message
+                    unauthorized = result.unauthorized
+                }
+            }
+        }
+    }
+
+    fun decide(item: ReviewItem, approve: Boolean) {
+        if (decidingId != null) return
+        val settings = store.load()
+        if (!settings.isConfigured) {
+            notice = getApplication<Application>().getString(R.string.notice_invalid_server)
+            return
+        }
+
+        viewModelScope.launch {
+            decidingId = item.submissionId
+            val result = withContext(Dispatchers.IO) {
+                CompanionApi(settings).decide(item.submissionId, approve, null)
+            }
+            decidingId = null
+            val context = getApplication<Application>()
+            when (result) {
+                is ApiResult.Ok -> {
+                    notice = context.getString(
+                        if (approve) R.string.notice_approved else R.string.notice_rejected,
+                        item.invoiceNumber,
+                    )
+                    loadOverview()
+                }
+                is ApiResult.Failure -> {
+                    notice = result.message
+                    unauthorized = result.unauthorized
+                }
+            }
         }
     }
 
@@ -105,6 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.isConfigured && settings.autoUpload) {
             UploadScheduler.enqueue(getApplication())
         }
+        loadOverview(showSpinner = true)
     }
 
     fun testConnection() {

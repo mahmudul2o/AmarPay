@@ -59,7 +59,7 @@ Open <http://127.0.0.1:8000/admin>. The dashboard shows outstanding and collecte
 
 - Sessions are server-side, HTTP-only, and last 12 hours; five failed logins lock an email/IP pair for 15 minutes.
 - Every approval, rejection, cancellation, sign-in, and switch change is written to the audit log.
-- Manual approval is the only way to clear a review item. The phone still cannot mark an invoice paid.
+- Manual approval is the only way to clear a review item. The phone can send that approval, and the audit log records which device did it.
 - Turning auto-approval off keeps exact matches in the review queue instead of paying them automatically.
 
 MFA is not implemented yet; keep the admin behind HTTPS and a private network before real use.
@@ -79,14 +79,16 @@ AmarPay can live on its own domain and serve your main website:
 - It polls `GET /api/v1/invoices/{external_id}` until the status is `paid`.
 - It provisions phones with `POST /api/v1/devices`, which returns a device token for the app.
 
-The phone never receives the API key; a device token can only upload SMS. See
+The phone never receives the API key. Its device token can upload SMS, read the
+owner's invoices, and record an approve or reject decision. See
 [docs/API.md](docs/API.md) for the endpoints, scopes, and framework examples.
 
 ## Android companion app
 
 Implemented in [`android/`](android/):
 
-- Kotlin + Jetpack Compose UI with connection status, queue count, and last server result.
+- Kotlin + Jetpack Compose UI. The home screen shows outstanding totals, the invoices, and any payment waiting for the owner's decision; connection, SMS access, and the upload queue live behind the gear icon.
+- Approve or reject a queued payment from the phone, with a confirmation step and an audited `device:<name>` actor.
 - Runtime SMS permission flow for Android 11+ (`minSdk 30`).
 - Allowlisted sender filtering on the phone (`bkash, nagad, rocket, upay` by default, editable).
 - Durable on-device queue; unrelated SMS is never queued or uploaded.
@@ -95,11 +97,13 @@ Implemented in [`android/`](android/):
 - Optional inbox backfill for payments received before setup.
 - Auto-upload pause switch and a "Test connection" action.
 
-The phone does **not** mark invoices paid. It forwards the raw message; the backend parses it and makes the approval decision.
+The phone forwards the raw message; the backend parses it and makes the automatic decision.
+The app can also approve a payment by hand, but only through the server API and only
+after a confirmation dialog, so every decision is recorded in the audit log.
 
 ### Verified so far
 
-- Backend test suite passes (30 tests, SQLite); Ruff and the CI migration check pass.
+- Backend test suite passes (67 tests, SQLite); Ruff and the CI migration check pass.
 - MySQL 8/9 schema migrated, admin login tested over HTTP, and the live server runs on `http://127.0.0.1:8000` from `.env` credentials.
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
 - Admin UI smoke test: login, dashboard, invoice creation, invoice filters/detail, review queue, SMS list, and audit page render with real template data.

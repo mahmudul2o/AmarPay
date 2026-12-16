@@ -3,7 +3,6 @@ package bd.amarpay.companion
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.time.Instant
 
 sealed interface UploadOutcome {
@@ -63,23 +62,11 @@ class SmsApi(private val settings: AppSettings) {
         }
     }
 
-    private fun openConnection(path: String, method: String): HttpURLConnection {
-        val url = URL(settings.normalizedServerUrl + path)
-        return (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", "application/json")
-            if (settings.deviceToken.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer ${settings.deviceToken}")
-            }
-        }
-    }
+    private fun openConnection(path: String, method: String): HttpURLConnection =
+        openRequest(settings, path, method)
 
-    private fun readBody(connection: HttpURLConnection, code: Int): String {
-        val stream = if (code >= 400) connection.errorStream else connection.inputStream
-        return stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-    }
+    private fun readBody(connection: HttpURLConnection, code: Int): String =
+        connection.readBodyText()
 
     private fun summarize(body: String): String {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return "Uploaded"
@@ -96,10 +83,5 @@ class SmsApi(private val settings: AppSettings) {
     private fun detail(body: String): String {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return "no details"
         return json.optString("detail").ifBlank { "no details" }
-    }
-
-    private companion object {
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 20_000
     }
 }

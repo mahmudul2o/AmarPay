@@ -192,7 +192,83 @@ Authorization: Bearer <device token>
 ```
 
 The backend re-parses the message, matches TrxID + amount + wallet + sender,
-and may mark the invoice `paid`. The phone never marks anything paid.
+and may mark the invoice `paid`.
+
+### Companion app endpoints
+
+The same device token reads the owner's dashboard and records manual decisions.
+These routes exist only for the Android app; they are not part of the website
+integration.
+
+```http
+GET  /api/v1/app/overview                          (device token)
+POST /api/v1/app/reviews/{submission_id}/approve   (device token)
+POST /api/v1/app/reviews/{submission_id}/reject    (device token)
+```
+
+`overview` returns the totals, up to 50 invoices, and up to 50 submissions waiting
+for a decision:
+
+```json
+{
+  "server_time": "2026-12-16T12:00:00+00:00",
+  "counts": { "awaiting_payment": 2, "paid": 18 },
+  "outstanding_poisha": 351000,
+  "outstanding_bdt": "3510.00",
+  "reviews": [
+    {
+      "submission_id": 12,
+      "invoice_number": "INV-20261216-EC40A3",
+      "invoice_status": "payment_submitted",
+      "client_name": "Karim Enterprise",
+      "amount_poisha": 75050,
+      "amount_bdt": "750.50",
+      "provider": "bkash",
+      "provider_label": "bKash",
+      "sender_number": "01812345678",
+      "transaction_id": "8N7A2K9QX1",
+      "review_note": "SMS arrival not seen yet for this transaction.",
+      "submitted_at": "2026-12-16T11:58:00+00:00"
+    }
+  ],
+  "invoices": [
+    {
+      "invoice_number": "INV-20261216-5621E7",
+      "client_name": "Rahim Traders",
+      "description": "Website redesign",
+      "status": "awaiting_payment",
+      "amount_poisha": 350000,
+      "amount_bdt": "3500.00",
+      "due_date": null,
+      "updated_at": "2026-12-16T12:00:00+00:00",
+      "pay_url": "https://pay.example.com/i/qCuYzfI9…"
+    }
+  ]
+}
+```
+
+Approving or rejecting takes an optional note and returns the new statuses:
+
+```json
+{ "note": "Checked the wallet statement." }
+```
+
+```json
+{
+  "submission_id": 12,
+  "submission_status": "approved",
+  "invoice_number": "INV-20261216-EC40A3",
+  "invoice_status": "paid"
+}
+```
+
+A decision that already happened returns **409**; an unknown submission returns
+**404**. Every decision is written to the audit log with the actor
+`device:<device name>`, so the dashboard shows which phone made the call.
+
+Because this route can settle an invoice, treat the device token like a signing
+key: store it only on the phone, revoke it from `/admin` when a phone is lost, and
+use the confirmation dialog in the app before approving.
 
 ---
 

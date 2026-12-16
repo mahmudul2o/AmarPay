@@ -3,10 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, Header, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.security import hash_token
 from app.db.session import get_db
-from app.models import ApiKey
+from app.models import ApiKey, Device
+from app.models.enums import DeviceStatus
 from app.services.api_keys import lookup_api_key
 
 
@@ -61,3 +64,24 @@ def require_api_key(scope: str | None = None):
         return key
 
     return dependency
+
+
+def require_device(
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> Device:
+    """Authenticate the companion app with its device token."""
+
+    raw = _raw_key(authorization, None)
+    if raw is None:
+        raise HTTPException(status_code=401, detail="Missing device token.")
+
+    device = db.scalar(
+        select(Device).where(
+            Device.token_hash == hash_token(raw),
+            Device.status == DeviceStatus.ACTIVE.value,
+        )
+    )
+    if device is None:
+        raise HTTPException(status_code=401, detail="Invalid or revoked device token.")
+    return device

@@ -1,24 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AmarPay Companion</string>
+    <string name="app_name">AmarPay</string>
 
-    <string name="setup_intro">This app forwards wallet transaction SMS to your own AmarPay server. The server decides whether an invoice is paid.</string>
-    <string name="field_server">Server URL</string>
-    <string name="field_server_hint">https://pay.example.com</string>
-    <string name="field_token">Device token</string>
-    <string name="field_token_hint">Paste the token from create-device</string>
-    <string name="field_allowlist">Wallet sender IDs</string>
-    <string name="field_allowlist_hint">bkash, nagad, rocket, upay</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_back">Back</string>
+    <string name="action_approve">Mark paid</string>
+    <string name="action_reject">Reject</string>
+    <string name="action_retry">Try again</string>
     <string name="action_save">Save settings</string>
     <string name="action_test">Test connection</string>
     <string name="action_upload">Upload now</string>
     <string name="action_scan">Scan recent SMS</string>
     <string name="action_grant">Allow SMS access</string>
+    <string name="action_cancel">Cancel</string>
 
-    <string name="section_connection">Connection</string>
-    <string name="section_permissions">SMS access</string>
-    <string name="section_queue">Upload queue</string>
-    <string name="section_help">How it works</string>
+    <!-- Invoices -->
+    <string name="dashboard_outstanding">Outstanding</string>
+    <string name="dashboard_awaiting">Awaiting payment</string>
+    <string name="dashboard_to_verify">To verify</string>
+    <string name="dashboard_paid">Paid</string>
+    <string name="dashboard_updated">Updated %1$s</string>
+    <string name="dashboard_never_loaded">Not loaded yet</string>
+
+    <string name="section_reviews">Needs your review</string>
+    <string name="section_invoices">Invoices</string>
+    <string name="reviews_empty">No payments waiting for a decision.</string>
+    <string name="invoices_empty">No invoices yet.</string>
+    <string name="review_sender">From %1$s</string>
+    <string name="review_trx">TrxID %1$s</string>
+    <string name="review_note">Server note: %1$s</string>
+    <string name="invoice_due">Due %1$s</string>
+    <string name="invoice_no_due">No due date</string>
+
+    <string name="dialog_approve_title">Mark this invoice as paid?</string>
+    <string name="dialog_approve_body">%1$s · %2$s from %3$s\n\nCheck the wallet statement first. Marking it paid writes a ledger entry and cannot be undone from this phone.</string>
+
+    <string name="setup_title">Finish setup</string>
+    <string name="setup_body">Add your server URL and device token in Settings, then your invoices and payments will appear here.</string>
+    <string name="setup_action">Open settings</string>
+    <string name="unauthorized_title">This phone lost access</string>
+    <string name="unauthorized_body">The device token was rejected or revoked. Paste a fresh token in Settings.</string>
+    <string name="error_refresh_title">Could not refresh</string>
+    <string name="offline_notice">Showing the last loaded list.</string>
+    <string name="loading_invoices">Loading your invoices…</string>
+
+    <!-- Settings -->
+    <string name="settings_intro">This phone forwards wallet transaction SMS to your own AmarPay server and shows your invoices. The server decides whether a payment is real.</string>
+    <string name="settings_section_connection">Server</string>
+    <string name="settings_section_permissions">SMS access</string>
+    <string name="settings_section_queue">Upload queue</string>
+    <string name="settings_section_help">How it works</string>
+    <string name="field_server">Server URL</string>
+    <string name="field_server_hint">https://pay.example.com</string>
+    <string name="field_token">Device token</string>
+    <string name="field_token_hint">Paste the token from your dashboard</string>
+    <string name="field_allowlist">Wallet sender IDs</string>
+    <string name="field_allowlist_hint">bkash, nagad, rocket, upay</string>
 
     <string name="sms_access_help">The app reads only messages from the senders listed below. Without SMS access it cannot forward transaction messages.</string>
     <string name="allowlist_hint_short">Used to filter incoming SMS on this phone. The server checks the message again.</string>
@@ -40,9 +78,11 @@
     <string name="auto_upload">Upload automatically when online</string>
     <string name="auto_upload_help">When off, SMS stays in the queue until you press Upload now.</string>
 
-    <string name="help_text">Payments are approved only when the wallet SMS transaction ID, amount, provider, and sender match the invoice exactly. Never share this phone or its token. Check the wallet statement daily.</string>
+    <string name="help_text">A payment is approved only when the wallet SMS transaction ID, amount, provider, and sender match the invoice exactly. You can still approve a payment by hand from the invoice list. Never share this phone or its token, and check the wallet statement daily.</string>
 
     <string name="notice_saved">Settings saved.</string>
+    <string name="notice_approved">%1$s marked as paid.</string>
+    <string name="notice_rejected">%1$s sent back to awaiting payment.</string>
     <plurals name="notice_scan_done">
         <item quantity="one">Queued %1$d new SMS.</item>
         <item quantity="other">Queued %1$d new SMS.</item>
@@ -52,6 +92,21 @@
     <string name="notice_server_ok">Server reachable.</string>
     <string name="notice_invalid_server">Enter a full http:// or https:// server URL and a device token first.</string>
     <string name="notice_read_sms_needed">Allow SMS access before scanning the inbox.</string>
+
+    <!-- Invoice statuses -->
+    <string name="status_draft">Draft</string>
+    <string name="status_sent">Sent</string>
+    <string name="status_awaiting_payment">Awaiting payment</string>
+    <string name="status_payment_submitted">Payment submitted</string>
+    <string name="status_pending_review">Pending review</string>
+    <string name="status_paid">Paid</string>
+    <string name="status_overdue">Overdue</string>
+    <string name="status_cancelled">Cancelled</string>
+
+    <!-- Relative time -->
+    <string name="time_just_now">just now</string>
+    <string name="time_minutes_ago">%1$d min ago</string>
+    <string name="time_hours_ago">%1$d h ago</string>
 
     <string name="notification_channel">Upload problems</string>
     <string name="notification_title">SMS upload failed</string>
