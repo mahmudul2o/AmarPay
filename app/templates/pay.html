@@ -19,7 +19,12 @@
       <span class="provider-banner-icon">{{ provider_logo(account) }}</span>
       <span class="provider-banner-text">
         <span class="provider-banner-title">
-          {{ provider_name(account.provider) }} <span class="only-bn">পেমেন্ট</span><span class="only-en">Payment</span>
+          {{ provider_name(account.provider) }}
+          {% if account.account_type == 'personal' %}
+            <span class="only-bn">সেন্ড মানি</span><span class="only-en">Send Money</span>
+          {% else %}
+            <span class="only-bn">পেমেন্ট</span><span class="only-en">Payment</span>
+          {% endif %}
         </span>
         <span class="provider-banner-sub">Send Money • {{ amount }}</span>
       </span>
@@ -94,12 +99,6 @@
       </ol>
     </div>
 
-    {% if account.instructions %}
-      <div class="gateway-instructions">
-        <strong>{{ t("নির্দেশনা", "Instructions") }}</strong>
-        <p>{{ account.instructions }}</p>
-      </div>
-    {% endif %}
   </section>
 
   <section class="gateway-card">

@@ -28,6 +28,8 @@ def test_pay_page_shows_account_and_form(client, invoice_bundle):
     assert "Transaction ID" in response.text
     assert "Confirm payment" in response.text
     assert 'name="sender_number"' not in response.text
+    assert "সেন্ড মানি" in response.text
+    assert "বিকাশ পেমেন্ট" not in response.text
 
 
 def test_customer_submission_creates_pending_payment(client, db, invoice_bundle):
