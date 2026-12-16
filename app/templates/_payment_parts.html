@@ -81,7 +81,7 @@
 
 {% macro provider_logo(account) %}
 {% if account.provider in ['bkash', 'nagad', 'rocket', 'upay'] %}
-  <img src="/static/logos/{{ account.provider }}.png"
+  <img src="{{ static_url('logos/' ~ account.provider ~ '.png') }}"
        alt="{{ account.provider|provider_label }} logo" loading="eager">
 {% else %}
   <span class="logo-letter">{{ account.provider[:1]|upper }}</span>

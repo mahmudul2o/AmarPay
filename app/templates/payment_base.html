@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111827">
   <title>{% block title %}AmarPay পেমেন্ট গেটওয়ে{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='invoice.css') }}">
+  <link rel="stylesheet" href="{{ static_url('invoice.css') }}">
 </head>
 <body class="payment-body"
       data-invoice-token="{{ invoice.public_token if invoice is defined and invoice else '' }}"
@@ -15,7 +15,7 @@
   <main class="payment-shell">
     {% block payment_content %}{% endblock %}
   </main>
-  <script src="{{ url_for('static', path='invoice.js') }}"></script>
+  <script src="{{ static_url('invoice.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

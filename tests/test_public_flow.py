@@ -252,7 +252,8 @@ def test_invoice_page_defaults_to_bangla_with_timer_and_language_toggle(
     assert 'id="countdownTimer"' in response.text
     assert 'id="langToggleBtn"' in response.text
     assert "মোবাইল ব্যাংকিং বেছে নিন" in response.text
-    assert "invoice.js" in response.text
+    assert "invoice.js?v=" in response.text
+    assert "invoice.css?v=" in response.text
 
 
 def _as_utc(value):
