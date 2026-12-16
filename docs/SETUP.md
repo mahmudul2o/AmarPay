@@ -5,7 +5,7 @@ The project is deliberately small: **FastAPI + MySQL + server-rendered pages**, 
 ## Verified on this machine
 
 - Python 3.14 with `venv` support
-- MySQL client and server (database credentials still need to be created)
+- MySQL client and server; the `amarpay` database and user exist, with the password stored only in `.env`
 - Git and `adb` (`/usr/bin/adb`)
 - Android Studio with its bundled JDK 25
 - Android SDK Platform 37 and Build-Tools 36.0.0
@@ -24,6 +24,8 @@ python3 -m venv .venv
 ```
 
 ### 2. MySQL database and user
+
+This is already done on this machine: the `amarpay` database and user exist, and the generated password lives only in `.env` (mode 600, ignored by Git). Use this section when setting up another machine.
 
 MySQL is running, but this Linux account has no database credentials. Run these commands locally, choose your own strong password, and do **not** paste the password into chat or commit it:
 
@@ -61,6 +63,12 @@ cp .env.example .env
 
 The admin password is prompted securely. There is no default password, and the hash is stored with Argon2.
 
+To change it later (this also signs out existing sessions):
+
+```bash
+.venv/bin/python -m app.cli set-admin-password --email you@example.com
+```
+
 Open:
 
 - customer site: <http://127.0.0.1:8000>
@@ -82,7 +90,19 @@ If a review is waiting, `list-reviews` prints the queue in the terminal:
 
 The test suite uses in-memory SQLite; production stays on MySQL. The HTTP smoke test can also run on SQLite with `DATABASE_URL=sqlite:///./dev.db`.
 
-### 5. Create a device token and an invoice
+### 5. Create a device token, wallet account, and invoice
+
+Wallet accounts are personal data; add them locally and never paste the numbers into chat or commit them:
+
+```bash
+.venv/bin/python -m app.cli add-account \
+  --provider bkash \
+  --label "bKash personal" \
+  --number "01XXXXXXXXX" \
+  --holder "Your name"
+```
+
+To create an invoice, open <http://127.0.0.1:8000/admin/invoices/new> or use the CLI:
 
 ```bash
 .venv/bin/python -m app.cli create-device --name "Owner phone"
@@ -150,6 +170,8 @@ adb reverse tcp:8000 tcp:8000
 
 Then set the server URL in the app to `http://127.0.0.1:8000`.
 
+`adb reverse` is per-connection: run it again after unplugging the phone or restarting the computer.
+
 Without `adb reverse`, use the laptop's LAN address, for example `http://192.168.0.10:8000`, and run uvicorn with `--host 0.0.0.0`.
 
 ### 4. Configure and test
@@ -160,6 +182,8 @@ Without `adb reverse`, use the laptop's LAN address, for example `http://192.168
 4. Keep the default allowlist (`bkash, nagad, rocket, upay`) or add the short codes your wallet uses.
 5. Send a small real payment to your own wallet with a separate phone.
 6. Confirm the invoice page shows the result.
+
+The verified sender names are `bKash` and `NAGAD`; both match the default lowercase allowlist. Add short codes or other sender names if your wallet uses them.
 
 The **Scan recent SMS** button imports older allowlisted wallet messages. **Upload now** retries the queue manually; automatic uploads run when the phone is online.
 

@@ -18,7 +18,7 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-15 | Wallet account type | Confirmed | Personal bKash/Nagad/Rocket/Upay accounts. Provider terms still need review before live use. |
 | 2026-12-15 | Auto-approval limit | Confirmed | No amount limit: every exact match can auto-approve. Keep a kill switch and daily reconciliation. |
 | 2026-12-15 | Android device | Confirmed | Android 14 now; app targets Android 11+ so it can move to another phone later. |
-| 2026-12-15 | SMS samples | Open | Need redacted bKash, Nagad, Rocket, and Upay transaction messages to build parsers. |
+| 2026-12-15 | SMS samples | Partial | bKash and Nagad real formats covered with fake fixtures. Rocket and Upay messages still needed. |
 | 2026-12-15 | Raw SMS retention | Open | Delete after parsing, or keep encrypted for a short dispute window? |
 | 2026-12-15 | Notifications | Open | Email, Telegram, or both. |
 | 2026-12-15 | App distribution | Open | Personal sideloaded APK or Play Store (SMS permission restrictions may prevent approval). |
@@ -27,7 +27,7 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-16 | Android storage | Confirmed | SharedPreferences for configuration and a JSON file queue in app-private storage. Keystore encryption is a hardening item. |
 | 2026-12-16 | Android toolchain | Confirmed | AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, compile SDK 37, minSdk 30. |
 | 2026-12-16 | Local HTTP during setup | Temporary | Cleartext HTTP is allowed for LAN / `adb reverse` testing. Real use must switch to HTTPS. |
-| 2026-12-16 | Parser status | Open | Synthetic bKash/Nagad/Rocket/Upay messages pass; real redacted samples still needed. |
+| 2026-12-16 | Parser status | Partial | Real bKash (fee/balance wording) and Nagad (labelled Amount/Sender/TxnID) formats pass with fake fixtures; Rocket/Upay pending. |
 | 2026-12-16 | Admin authentication | Confirmed | Argon2 password hashes, server-side sessions in MySQL, HTTP-only cookie, CSRF token per session, 12-hour expiry, five-failure lockout for 15 minutes. MFA still planned. |
 | 2026-12-16 | Auto-approval kill switch | Confirmed | Environment default plus an audited database override editable from `/admin`; takes effect on the next SMS without a restart. |
 | 2026-12-15 | Product name | Open | Confirm rights to use “AmarPay”; otherwise rename before public launch. |

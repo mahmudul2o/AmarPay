@@ -19,6 +19,7 @@ from app.models import (
     SmsEvent,
 )
 from app.models.enums import InvoiceStatus, SmsMatchStatus, SubmissionStatus
+from app.services.invoices import create_invoice, parse_amount
 from app.services.review import approve_submission, record_audit, reject_submission
 from app.services.settings_store import (
     AUTO_APPROVE_KEY,
@@ -261,6 +262,103 @@ def invoice_list(
             "active_nav": "invoices",
         },
     )
+
+
+@router.get("/invoices/new")
+def new_invoice_form(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/new_invoice.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "form": {},
+            "error": None,
+            "active_nav": "invoices",
+        },
+    )
+
+
+@router.post("/invoices/new")
+def create_invoice_action(
+    request: Request,
+    client_name: str = Form(..., min_length=1, max_length=120),
+    description: str = Form(..., min_length=1, max_length=500),
+    amount: str = Form(...),
+    client_email: str = Form(""),
+    client_phone: str = Form(""),
+    due_date: str = Form(""),
+    notes: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    form = {
+        "client_name": client_name,
+        "description": description,
+        "amount": amount,
+        "client_email": client_email,
+        "client_phone": client_phone,
+        "due_date": due_date,
+        "notes": notes,
+    }
+
+    def render_error(message: str):
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/new_invoice.html",
+            context={
+                "request": request,
+                "admin": admin,
+                "session": request.state.admin_session,
+                "form": form,
+                "error": message,
+                "active_nav": "invoices",
+            },
+            status_code=400,
+        )
+
+    try:
+        amount_poisha = parse_amount(amount)
+    except ValueError as exc:
+        return render_error(str(exc))
+
+    parsed_due_date = None
+    if due_date.strip():
+        try:
+            parsed_due_date = date.fromisoformat(due_date.strip())
+        except ValueError:
+            return render_error("Use YYYY-MM-DD for the due date.")
+
+    invoice = create_invoice(
+        db,
+        client_name=client_name,
+        description=description,
+        amount_poisha=amount_poisha,
+        client_email=client_email.strip() or None,
+        client_phone=client_phone.strip() or None,
+        due_date=parsed_due_date,
+        notes=notes.strip() or None,
+    )
+    record_audit(
+        db,
+        actor=admin.email,
+        action="invoice.created",
+        target_type="invoice",
+        target_id=invoice.id,
+        detail=f"{invoice.invoice_number} · {invoice.amount_poisha} poisha",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url=f"/admin/invoices/{invoice.id}", status_code=303)
 
 
 @router.get("/invoices/{invoice_id}")

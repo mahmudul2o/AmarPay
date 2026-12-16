@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 from datetime import date
-from decimal import Decimal, InvalidOperation
 from getpass import getpass
 
 from sqlalchemy import select
@@ -18,6 +17,7 @@ from app.services.invoices import (
     create_device,
     create_invoice,
     get_active_accounts,
+    parse_amount,
 )
 
 settings = get_settings()
@@ -25,14 +25,9 @@ settings = get_settings()
 
 def _amount_to_poisha(value: str) -> int:
     try:
-        amount = Decimal(value.replace(",", ""))
-    except InvalidOperation as exc:
-        raise SystemExit("Amount must be a number, for example 1500 or 1500.50.") from exc
-    if amount <= 0:
-        raise SystemExit("Amount must be greater than zero.")
-    if amount.as_tuple().exponent < -2:
-        raise SystemExit("Amount can have at most two decimal places.")
-    return int((amount * 100).quantize(Decimal(1)))
+        return parse_amount(value)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def cmd_init_db(_: argparse.Namespace) -> None:
@@ -193,6 +188,30 @@ def cmd_create_admin(args: argparse.Namespace) -> None:
         print(f"Admin created: {user.display_name} <{user.email}>")
 
 
+def cmd_set_admin_password(args: argparse.Namespace) -> None:
+    Base.metadata.create_all(bind=engine)
+    email = args.email.strip().lower()
+    with SessionLocal() as db:
+        user = db.scalar(select(AdminUser).where(AdminUser.email == email))
+        if user is None:
+            raise SystemExit("No admin exists with that email.")
+
+        password = args.password
+        if not password:
+            password = getpass("New password (minimum 10 characters): ")
+            confirm = getpass("Confirm new password: ")
+            if password != confirm:
+                raise SystemExit("Passwords do not match.")
+        if len(password) < 10:
+            raise SystemExit("Use a password with at least 10 characters.")
+
+        user.password_hash = hash_password(password)
+        for session in user.sessions:
+            session.revoked = True
+        db.commit()
+        print("Password updated. Existing admin sessions were signed out.")
+
+
 def cmd_list_reviews(_: argparse.Namespace) -> None:
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
@@ -242,6 +261,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("list-reviews", help="List payments waiting for review")
     p.set_defaults(func=cmd_list_reviews)
+
+    p = sub.add_parser("set-admin-password", help="Change an owner admin password")
+    p.add_argument("--email", required=True)
+    p.add_argument(
+        "--password",
+        default=None,
+        help="Only for local testing; omit to be prompted securely.",
+    )
+    p.set_defaults(func=cmd_set_admin_password)
 
     p = sub.add_parser("add-account", help="Add a wallet payment account")
     p.add_argument("--provider", required=True, choices=["bkash", "nagad", "rocket", "upay", "other"])

@@ -100,6 +100,61 @@ def test_admin_login_is_rate_limited(client, db):
     assert "Too many failed attempts" in response.text
 
 
+def test_admin_can_create_an_invoice(client, db):
+    _make_admin(db)
+    _login(client)
+
+    page = client.get("/admin/invoices/new")
+    assert page.status_code == 200
+    assert "Create an invoice" in page.text
+
+    response = client.post(
+        "/admin/invoices/new",
+        data={
+            "client_name": "New Client",
+            "description": "Landing page",
+            "amount": "1,500.50",
+            "client_email": "client@example.com",
+            "client_phone": "01712345678",
+            "due_date": "2027-01-15",
+            "notes": "Thanks for your business.",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    invoice = db.scalar(select(Invoice))
+    assert invoice is not None
+    assert invoice.client_name == "New Client"
+    assert invoice.amount_poisha == 150050
+    assert invoice.due_date.isoformat() == "2027-01-15"
+    assert invoice.status == InvoiceStatus.DRAFT.value
+    audit = db.scalar(select(AuditLog).where(AuditLog.action == "invoice.created"))
+    assert audit is not None
+
+
+def test_admin_invoice_form_rejects_a_bad_amount(client, db):
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        "/admin/invoices/new",
+        data={
+            "client_name": "New Client",
+            "description": "Landing page",
+            "amount": "12.345",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "two decimal places" in response.text
+    assert db.scalar(select(Invoice)) is None
+
+
 def test_manual_approval_pays_invoice(client, db, invoice_bundle):
     invoice, account = invoice_bundle
     _make_admin(db)

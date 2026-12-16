@@ -1,6 +1,6 @@
 # AmarPay (working title)
 
-Personal payment automation system. **Status: backend, owner admin dashboard, and Android companion app verified end-to-end; the app is installed on the owner's Android 14 phone. Real SMS fixtures and MySQL hosting are still pending.**
+Personal payment automation system. **Status: backend, owner admin dashboard, MySQL, and the Android companion app are configured and verified. The app is installed on the owner's Android 14 phone. Real bKash and Nagad SMS formats are covered; Rocket and Upay samples are still pending.**
 
 > **Naming note:** “AmarPay” is also the name of an existing payment service. This is a working title only until naming rights are confirmed. This project must not imply affiliation with, or impersonate, any existing provider.
 
@@ -41,7 +41,7 @@ Implemented:
 - Duplicate SMS and transaction-ID protection.
 - Append-only ledger entry for an approved payment.
 - Local CLI for demo data, devices, wallets, and invoices.
-- Owner admin app with session login, dashboard, invoice list/detail, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
+- Owner admin app with session login, dashboard, invoice creation, invoice list/detail, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
 - Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, and the kill switch.
 
 ### Owner admin
@@ -62,6 +62,12 @@ Open <http://127.0.0.1:8000/admin>. The dashboard shows outstanding and collecte
 
 MFA is not implemented yet; keep the admin behind HTTPS and a private network before real use.
 
+Change the admin password at any time; this also revokes existing sessions:
+
+```bash
+.venv/bin/python -m app.cli set-admin-password --email you@example.com
+```
+
 ## Android companion app
 
 Implemented in [`android/`](android/):
@@ -79,12 +85,13 @@ The phone does **not** mark invoices paid. It forwards the raw message; the back
 
 ### Verified so far
 
-- Backend test suite passes (24 tests, SQLite).
+- Backend test suite passes (30 tests, SQLite); Ruff and the CI migration check pass.
+- MySQL 8/9 schema migrated, admin login tested over HTTP, and the live server runs on `http://127.0.0.1:8000` from `.env` credentials.
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
-- Admin UI smoke test: login, dashboard, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
+- Admin UI smoke test: login, dashboard, invoice creation, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
 - Android unit tests (4) and `lintDebug` pass; the debug APK builds.
 - Emulator end-to-end test on Android 37: a simulated `bKash` SMS was queued by the app, uploaded over `adb reverse`, matched by the backend, and the invoice was auto-approved.
-- Physical Xiaomi/Android 14 phone installed and launched with the app unconfigured, so no real SMS is forwarded yet.
+- Physical Xiaomi/Android 14 phone has the app installed with a server URL, a registered device token, SMS permission, and auto-upload enabled; `adb reverse` forwards it to the local server.
 
 Build and install:
 
@@ -102,11 +109,11 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 - No receipts, notifications, or daily reconciliation yet.
 - Admin MFA is not implemented; the public invoice submission form has no rate limiting yet.
-- Real SMS parser fixtures are still needed; the current parser passes synthetic bKash/Nagad/Rocket/Upay-style messages.
-- The app allows cleartext HTTP for local testing. Use HTTPS before forwarding real SMS.
+- Real SMS fixtures exist for bKash (received/fee/balance wording) and Nagad (labelled Amount/Sender/Ref/TxnID format); Rocket and Upay samples are still needed.
+- The app allows cleartext HTTP for local testing over `adb reverse`. Use HTTPS before forwarding real SMS away from this machine.
 - The device token is stored in app-private storage; Android Keystore encryption is a hardening item.
 - SMS approval is a signal, not proof. Keep daily wallet reconciliation.
-- MySQL is not configured yet; development and tests use SQLite.
+- Wallet accounts and invoices created before this dashboard existed may still be managed with the CLI; the dashboard can create invoices but not edit wallet accounts yet.
 
 ## Local development
 

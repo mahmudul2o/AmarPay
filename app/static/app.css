@@ -772,3 +772,23 @@ code {
   .review-actions form { display: grid; }
   .primary-button.inline { width: 100%; }
 }
+
+/* Admin forms */
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.form-panel-wide { max-width: 760px; }
+.panel-links { display: flex; gap: 12px; }
+.panel-links a { font-size: 12px; font-weight: 700; text-decoration: none; }
+.admin-form input[type="date"] { color: var(--ink); }
+
+@media (max-width: 620px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .form-actions .primary-button.inline { width: 100%; }
+  .form-actions .secondary-button { width: 100%; }
+}

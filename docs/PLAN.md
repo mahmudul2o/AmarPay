@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend, owner admin UI, and Android app verified; phone installed; real SMS samples and MySQL hosting pending  
+**Status:** Backend, MySQL, owner admin UI, and Android app configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
 **Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -291,7 +291,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 - Personal wallet accounts confirmed.
 - No auto-approval amount limit confirmed.
 - Customer wallet-selection flow confirmed.
-- Collect 2–3 **redacted** SMS samples per wallet (bKash, Nagad, Rocket, Upay), including sender ID and full message.
+- Collect 2–3 **redacted** SMS samples per wallet (bKash, Nagad, Rocket, Upay), including sender ID and full message. bKash and Nagad collected; Rocket and Upay pending.
 - Decide the SMS freshness window.
 - Make repository private later; no sensitive data in Git until then.
 - **Exit:** parser fixtures and matching rules agreed; no real money involved.
@@ -306,7 +306,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ### Phase 2 — Invoices and public payment page
 
-- [x] Client and invoice creation (CLI).
+- [x] Client and invoice creation (CLI and admin form).
 - [x] BDT amounts in poisha, invoice numbering, due dates.
 - [x] Public invoice page with an unguessable token.
 - [x] Payment-account configuration (bKash, Nagad, Rocket, Upay, other) via CLI.
@@ -319,8 +319,9 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 - [x] SMS permission flow and allowlist filtering.
 - [x] Durable offline queue, WorkManager retry, and inbox backfill.
 - [x] Backend SMS ingest endpoint with authentication and duplicate protection.
-- [~] Parser v1 for bKash, Nagad, Rocket, Upay using synthetic fixtures; real samples pending.
-- [ ] Verify forwarding on a physical phone.
+- [x] bKash and Nagad parser v1 built from redacted real messages; Rocket and Upay samples pending.
+- [x] Phone configured with a registered device token, SMS permission, and auto-upload.
+- [ ] Verify forwarding on a physical phone with a real test SMS.
 - **Exit:** not met until a real test SMS reaches the backend and unrelated SMS is ignored.
 
 ### Phase 4 — Matching and automatic approval
@@ -351,7 +352,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 | # | Decision | Notes |
 |---|---|---|
-| 1 | SMS samples | **Still needed:** redacted samples for each wallet to build reliable parsers. |
+| 1 | SMS samples | Partial | bKash and Nagad real formats covered with fake fixtures. Rocket and Upay samples still needed. |
 | 2 | Freshness window | How old can an SMS be and still auto-approve? Proposed: 24 hours. |
 | 3 | Raw SMS retention | Delete after parsing, or keep encrypted for a short dispute window? Proposed: parsed fields only, plus a message hash. |
 | 4 | Notifications | Email, Telegram, or both? |
@@ -363,9 +364,9 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ## 10. Immediate next steps
 
-1. Create the MySQL database/user, apply `alembic upgrade head`, and create the owner admin login.
-2. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay, then add parser fixtures and matching tests from those samples.
-3. Verify forwarding with a small self-payment to the owner's phone and confirm unrelated SMS is ignored.
+1. Add the owner's real wallet accounts through `.venv/bin/python -m app.cli add-account …` (locally, never in chat).
+2. Create one small invoice in `/admin/invoices/new` and make a small self-payment to verify real SMS forwarding, matching, and approval.
+3. Collect Rocket and Upay samples, then add parser fixtures and tests.
 4. Add receipts, owner notifications, and the daily reconciliation report.
 5. Add admin MFA and rate limiting/abuse protection on public invoice endpoints.
 6. Make the GitHub repository private before adding real account details.

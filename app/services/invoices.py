@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,6 +10,22 @@ from sqlalchemy.orm import Session
 from app.core.security import generate_device_token, hash_token
 from app.models import Device, Invoice, PaymentAccount, PaymentSubmission
 from app.models.enums import DeviceStatus, InvoiceStatus
+
+
+def parse_amount(value: str) -> int:
+    """Parse a BDT amount typed by a person into integer poisha."""
+
+    try:
+        amount = Decimal((value or "").replace(",", "").strip())
+    except InvalidOperation as exc:
+        raise ValueError(
+            "Enter the amount in BDT, for example 1500 or 1500.50."
+        ) from exc
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("The amount must be greater than zero.")
+    if amount.as_tuple().exponent < -2:
+        raise ValueError("The amount can have at most two decimal places.")
+    return int((amount * 100).quantize(Decimal(1)))
 
 
 def create_invoice(

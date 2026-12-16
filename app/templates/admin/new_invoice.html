@@ -1,0 +1,62 @@
+{% extends "admin/layout.html" %}
+{% block title %}New invoice · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/invoices">Invoices</a> / New</p>
+    <h1>Create an invoice</h1>
+    <p>The customer gets a private link. They choose a wallet, pay, and submit the transaction ID.</p>
+  </div>
+</section>
+
+<section class="panel form-panel-wide">
+  {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+  <form method="post" action="/admin/invoices/new" class="admin-form">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Client name</span>
+        <input type="text" name="client_name" value="{{ form.client_name or '' }}" maxlength="120" required autofocus>
+      </label>
+      <label class="field">
+        <span>Amount (BDT)</span>
+        <input type="text" name="amount" value="{{ form.amount or '' }}" inputmode="decimal" placeholder="1500 or 1500.50" required>
+      </label>
+    </div>
+
+    <label class="field">
+      <span>Description</span>
+      <input type="text" name="description" value="{{ form.description or '' }}" maxlength="500" placeholder="Website design, consulting, …" required>
+    </label>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Client email (optional)</span>
+        <input type="email" name="client_email" value="{{ form.client_email or '' }}" maxlength="255">
+      </label>
+      <label class="field">
+        <span>Client phone (optional)</span>
+        <input type="tel" name="client_phone" value="{{ form.client_phone or '' }}" maxlength="40" placeholder="01712345678">
+      </label>
+    </div>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Due date (optional)</span>
+        <input type="date" name="due_date" value="{{ form.due_date or '' }}">
+      </label>
+      <label class="field">
+        <span>Notes (optional, shown to the client)</span>
+        <input type="text" name="notes" value="{{ form.notes or '' }}" maxlength="500">
+      </label>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="primary-button inline">Create invoice</button>
+      <a class="secondary-button" href="/admin/invoices">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

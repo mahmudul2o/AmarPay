@@ -64,14 +64,14 @@ def test_parses_bkash_message_with_fee_balance_and_timestamp():
     assert parsed.error is None
 
 
-def test_parses_labelled_credit_receipt_without_received_keyword():
+def test_parses_nagad_labelled_credit_receipt_without_received_keyword():
     parsed = parse_sms(
-        "Wallet",
+        "NAGAD",
         "Amount: Tk 500.00\nSender: 01800000000\nRef: N/A\n"
-        "TxnID: 768UD41F\nBalance: Tk 501.08\n01/11/2026 23:29",
+        "TxnID: NGD7FAKE1\nBalance: Tk 501.08\n01/11/2026 23:29",
     )
-    assert parsed.provider is None
-    assert parsed.transaction_id == "768UD41F"
+    assert parsed.provider == "nagad"
+    assert parsed.transaction_id == "NGD7FAKE1"
     assert parsed.amount_poisha == 50000
     assert parsed.sender_number == "01800000000"
     assert parsed.is_incoming_credit is True
@@ -81,7 +81,7 @@ def test_parses_labelled_credit_receipt_without_received_keyword():
 def test_labelled_send_money_receipt_is_not_treated_as_credit():
     parsed = parse_sms(
         "Wallet",
-        "Amount: Tk 500.00\nReceiver: 01800000000\nTxnID: 768UD41F\nBalance: Tk 501.08",
+        "Amount: Tk 500.00\nReceiver: 01800000000\nTxnID: NGD7FAKE1\nBalance: Tk 501.08",
     )
     assert parsed.is_incoming_credit is False
 
@@ -89,9 +89,9 @@ def test_labelled_send_money_receipt_is_not_treated_as_credit():
 def test_supports_dashed_bangladeshi_phone_numbers():
     parsed = parse_sms(
         "Nagad",
-        "You have received Tk 100.00 from 01866-012246. TxnID NGD99887. Balance Tk 200.00",
+        "You have received Tk 100.00 from 01911-223344. TxnID NGD99887. Balance Tk 200.00",
     )
-    assert parsed.sender_number == "01866012246"
+    assert parsed.sender_number == "01911223344"
     assert parsed.amount_poisha == 10000
 
 

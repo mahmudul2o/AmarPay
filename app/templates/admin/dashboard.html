@@ -53,7 +53,10 @@
   <section class="panel">
     <div class="panel-heading">
       <h2>Recent invoices</h2>
-      <a href="/admin/invoices">All invoices</a>
+      <span class="panel-links">
+        <a href="/admin/invoices/new">New invoice</a>
+        <a href="/admin/invoices">All invoices</a>
+      </span>
     </div>
     {% if recent_invoices %}
       <div class="table-wrap">
@@ -74,7 +77,7 @@
         </table>
       </div>
     {% else %}
-      <p class="empty-note">No invoices yet. Create one with the CLI, or build the invoice form next.</p>
+      <p class="empty-note">No invoices yet. <a href="/admin/invoices/new">Create your first invoice</a>.</p>
     {% endif %}
   </section>
 
