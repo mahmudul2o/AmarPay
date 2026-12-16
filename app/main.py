@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.web.admin import router as admin_router
 from app.web.auth import AdminAuthRequired, AdminMfaRequired
 from app.web.routes import router as web_router
+from app.web.signup import router as signup_router
 
 BASE_DIR = Path(__file__).resolve().parent
 settings = get_settings()
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(companion_api_router)
     app.include_router(web_router)
     app.include_router(admin_router)
+    app.include_router(signup_router)
 
     @app.exception_handler(AdminMfaRequired)
     def admin_mfa_required(request: Request, _exc: AdminMfaRequired):

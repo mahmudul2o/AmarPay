@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Create owner account · AmarPay{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <section class="login-card">
+    <p class="eyebrow">First-time setup</p>
+    <h1>Create the owner account</h1>
+    <p class="login-copy">
+      This account controls invoices, payment review, and the auto-approval switch.
+      It is only offered until the first account exists.
+    </p>
+
+    {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+    <form method="post" action="/admin/signup" class="admin-form">
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+      <label class="field">
+        <span>Email</span>
+        <input
+          type="email"
+          name="email"
+          value="{{ form.email }}"
+          autocomplete="username"
+          required
+          autofocus
+        >
+      </label>
+      <label class="field">
+        <span>Your name (optional)</span>
+        <input
+          type="text"
+          name="display_name"
+          value="{{ form.display_name }}"
+          autocomplete="name"
+          maxlength="120"
+        >
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input
+          type="password"
+          name="password"
+          autocomplete="new-password"
+          minlength="10"
+          required
+        >
+      </label>
+      <label class="field">
+        <span>Confirm password</span>
+        <input
+          type="password"
+          name="confirm_password"
+          autocomplete="new-password"
+          minlength="10"
+          required
+        >
+      </label>
+      <button type="submit" class="primary-button">Create account</button>
+    </form>
+
+    <p class="privacy-note">
+      Use at least 10 characters with a letter and a number. You stay signed in for
+      12 hours after this.
+    </p>
+  </section>
+</div>
+{% endblock %}
