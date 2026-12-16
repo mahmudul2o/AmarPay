@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.models import Device, SmsEvent
 from app.models.enums import SmsMatchStatus, SmsParseStatus
 from app.schemas.sms import SmsIngestRequest
+from app.services.balances import capture_balance
 from app.services.matching import match_sms_event
 from app.services.sms_parser import parse_sms
 
@@ -62,6 +63,7 @@ def ingest_sms(
         message_hash=message_hash,
         transaction_id=parsed.transaction_id,
         amount_poisha=parsed.amount_poisha,
+        balance_poisha=parsed.balance_poisha,
         sender_number=parsed.sender_number,
         received_at=_as_utc(payload.received_at) if payload.received_at else datetime.now(timezone.utc),
         parse_status=parse_status,
@@ -70,6 +72,7 @@ def ingest_sms(
     )
     db.add(event)
     db.flush()
+    capture_balance(db, event)
 
     result_status = parse_status
     invoice_number = None
@@ -89,6 +92,7 @@ def ingest_sms(
         "status": result_status,
         "transaction_id": event.transaction_id,
         "amount_poisha": event.amount_poisha,
+        "balance_poisha": event.balance_poisha,
         "invoice_number": invoice_number,
         "invoice_status": invoice_status,
         "error": event.parse_error,

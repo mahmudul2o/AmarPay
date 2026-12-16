@@ -13,7 +13,8 @@ from app.models.enums import (
     SmsParseStatus,
     SubmissionStatus,
 )
-from app.services.settings_store import auto_approve_enabled
+from app.services.balances import verify_credit
+from app.services.settings_store import auto_approve_enabled, balance_verify_enabled
 
 settings = get_settings()
 
@@ -68,6 +69,19 @@ def _evaluate(
         if age > timedelta(minutes=settings.sms_max_age_minutes):
             return SmsMatchStatus.UNMATCHED.value, "SMS is older than the allowed window."
 
+    match_note = "Transaction ID, amount, wallet, and sender matched."
+
+    # The wallet's own balance is the strongest signal we have: a real credit
+    # must move the balance by exactly the invoice amount. It is opt-in because
+    # it needs complete wallet SMS forwarding.
+    if balance_verify_enabled(db):
+        check = verify_credit(sms_event, account, invoice.amount_poisha)
+        if not check.ok:
+            return "pending_review", check.note
+        match_note = (
+            "Transaction ID, amount, wallet, sender, and balance matched."
+        )
+
     if not auto_approve_enabled(db):
         return "pending_review", "Auto-approval is disabled."
 
@@ -92,12 +106,13 @@ def _evaluate(
         )
 
     submission.status = SubmissionStatus.APPROVED.value
-    submission.review_note = "Auto-approved after exact SMS match."
+    submission.review_note = f"Auto-approved. {match_note}"
     submission.reviewed_at = datetime.now(timezone.utc)
     invoice.status = InvoiceStatus.PAID.value
     sms_event.match_status = SmsMatchStatus.MATCHED.value
-    sms_event.match_note = "Transaction ID, amount, wallet, and sender matched."
+    sms_event.match_note = match_note
     sms_event.matched_submission_id = submission.id
+    sms_event.matched_invoice_id = invoice.id
     return SmsMatchStatus.MATCHED.value, sms_event.match_note
 
 

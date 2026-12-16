@@ -30,6 +30,11 @@ AMOUNT_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 PHONE_RE = re.compile(r"(?:\+?88[\-\s]?)?01[3-9](?:[\-\s]?\d){8}")
+BALANCE_RE = re.compile(
+    r"\bbalance\b\s*(?:is|was|now|:|-)?\s*(?:tk\.?|bdt|৳)?\s*"
+    r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+    re.IGNORECASE,
+)
 SENDER_LABEL_RE = re.compile(
     r"\bsender(?:\s+number)?\s*[:\-]\s*((?:\+?88[\-\s]?)?01[3-9](?:[\-\s]?\d){8})",
     re.IGNORECASE,
@@ -52,6 +57,7 @@ class ParsedSms:
     sender_number: str | None
     is_incoming_credit: bool
     error: str | None = None
+    balance_poisha: int | None = None
 
     @property
     def is_complete(self) -> bool:
@@ -95,6 +101,22 @@ def _amount_to_poisha(raw: str) -> int:
     return int((amount * 100).quantize(Decimal(1)))
 
 
+def _balance_to_poisha(raw: str) -> int:
+    """A wallet balance can legitimately be zero, unlike a transaction amount."""
+
+    cleaned = raw.replace(",", "")
+    try:
+        balance = Decimal(cleaned)
+    except InvalidOperation as exc:
+        raise ValueError("Could not read the balance from the wallet message.") from exc
+
+    if balance < 0:
+        raise ValueError("The wallet balance cannot be negative.")
+    if balance.as_tuple().exponent < -2:
+        raise ValueError("The wallet balance has more than two decimal places.")
+    return int((balance * 100).quantize(Decimal(1)))
+
+
 def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) -> ParsedSms:
     body = " ".join((message or "").split())
     provider = infer_provider(sender_id, body, provider_hint)
@@ -135,6 +157,14 @@ def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) ->
         phone_match = PHONE_RE.search(body)
         sender_number = _normalise_phone(phone_match.group(0) if phone_match else None)
 
+    balance_poisha = None
+    balance_match = BALANCE_RE.search(body)
+    if balance_match:
+        try:
+            balance_poisha = _balance_to_poisha(balance_match.group(1))
+        except ValueError:
+            balance_poisha = None
+
     is_outgoing = bool(OUTGOING_RE.search(body))
     is_incoming = bool(INCOMING_RE.search(body)) and not is_outgoing
 
@@ -160,4 +190,5 @@ def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) ->
         sender_number=sender_number,
         is_incoming_credit=is_incoming,
         error=error,
+        balance_poisha=balance_poisha,
     )
