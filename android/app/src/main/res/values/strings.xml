@@ -20,6 +20,12 @@
     <string name="action_copy_pay_link">Copy link</string>
     <string name="action_share_pay_link">Share link</string>
     <string name="action_record_manual">Record manual payment</string>
+    <string name="action_record_payment">Record payment</string>
+    <string name="action_cancel_invoice">Cancel invoice</string>
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect this phone</string>
+    <string name="action_open_settings">Open settings</string>
+    <string name="action_allow_notifications">Allow notifications</string>
     <string name="action_paste_pairing">Paste pairing link</string>
     <string name="action_scan_qr">Scan pairing QR</string>
     <string name="action_manual_setup">Manual setup</string>
@@ -35,6 +41,8 @@
     <string name="dashboard_unmatched">Unmatched SMS</string>
     <string name="dashboard_updated">Updated %1$s</string>
     <string name="dashboard_never_loaded">Not loaded yet</string>
+    <string name="dashboard_cached">Offline · saved %1$s</string>
+    <string name="detail_cached">Showing saved data from %1$s.</string>
 
     <string name="section_reviews">Needs your review</string>
     <string name="section_unmatched">Unmatched wallet SMS</string>
@@ -52,9 +60,18 @@
     <string name="evidence_balance_change">Balance: %1$s → %2$s</string>
     <string name="evidence_balance_only">Balance: %1$s</string>
     <string name="evidence_amount_diff">Amount differs by %1$s</string>
+    <string name="evidence_balance_mismatch">Balance check needs manual review.</string>
+    <string name="evidence_balance_target">Balance now %1$s · expected %2$s</string>
     <string name="evidence_sender_mismatch">SMS sender (%1$s) differs from submitted sender</string>
     <string name="invoice_due">Due %1$s</string>
     <string name="invoice_no_due">No due date</string>
+    <string name="invoice_expired">Payment window expired</string>
+    <string name="invoice_expires_soon">Expiring in under 1 min</string>
+    <string name="invoice_expires_min">Expires in %1$d min</string>
+    <string name="payment_window_remaining">Payment window: %1$d:%2$02d remaining</string>
+    <string name="payment_window_waiting">Payment submitted — waiting for confirmation.</string>
+    <string name="detail_notes">Notes: %1$s</string>
+    <string name="detail_redirect">After payment: %1$s</string>
     <string name="unmatched_tap_hint">Tap to link to an open invoice</string>
     <string name="assign_sms_title">Link SMS to an invoice</string>
     <string name="assign_sms_empty">No open invoices found. Create one first or switch the filter to All.</string>
@@ -70,6 +87,10 @@
     <string name="field_amount_bdt">Amount (BDT)</string>
     <string name="field_client_phone">Client phone (optional)</string>
     <string name="field_client_email">Client email (optional)</string>
+    <string name="field_due_date">Due date (optional)</string>
+    <string name="field_due_date_hint">YYYY-MM-DD</string>
+    <string name="field_redirect_url">Redirect URL (optional)</string>
+    <string name="field_notes">Notes (optional)</string>
     <string name="notice_invoice_created">Created %1$s.</string>
     <string name="notice_invoice_fields_required">Enter client name, description, and amount.</string>
 
@@ -99,6 +120,8 @@
     <string name="dialog_approve_body">%1$s · %2$s from %3$s\n\nCheck the wallet statement first. Marking it paid writes a ledger entry and cannot be undone from this phone.</string>
     <string name="dialog_reject_title">Reject this submission?</string>
     <string name="dialog_reject_body">%1$s · %2$s\n\nThe invoice will return to awaiting payment.</string>
+    <string name="dialog_cancel_title">Cancel this invoice?</string>
+    <string name="dialog_cancel_body">%1$s · %2$s\n\nThe customer will no longer be able to pay it. This is recorded in the audit log.</string>
     <string name="field_decision_note">Note (optional)</string>
 
     <string name="setup_title">Pair this phone</string>
@@ -117,11 +140,28 @@
     <string name="unauthorized_body">The device token was rejected or revoked. Paste a fresh token in Settings.</string>
     <string name="error_refresh_title">Could not refresh</string>
     <string name="offline_notice">Showing the last loaded list.</string>
+    <string name="notice_unexpected_response">Unexpected server response.</string>
+    <string name="pairing_confirm_title">Connect to this server?</string>
+    <string name="pairing_confirm_body">Server: %1$s\n%2$s\n\nOnly connect to a server you control.</string>
+    <string name="pairing_confirm_code">The QR code is single-use and is exchanged for a new device token.</string>
+    <string name="pairing_confirm_switch">This replaces the current server. Saved offline data will be cleared.</string>
+    <string name="pairing_confirm_switch_clear">This replaces the current server. %1$d queued SMS will be cleared so they cannot be sent to a different server.</string>
+    <string name="notice_pairing_failed">Pairing failed. Generate a fresh QR code and try again.</string>
+    <string name="notice_pairing_applied_queue_cleared">Server and token paired. Old queued SMS were cleared for safety.</string>
+    <string name="notice_invoice_cancelled">%1$s cancelled.</string>
+    <string name="notice_disconnected">This phone was disconnected and local data cleared.</string>
+    <string name="notice_saved_queue_cleared">Settings saved. Queue cleared because the server changed.</string>
+    <string name="confirm_action_title">Confirm payment action</string>
+    <string name="confirm_action_body">Confirm your identity to continue.</string>
     <string name="loading_invoices">Loading your invoices…</string>
 
     <!-- Settings -->
     <string name="settings_intro">Open /admin/devices on your server, generate a device QR code, and scan it here. This phone only forwards wallet transaction SMS.</string>
     <string name="settings_section_connection">Server</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="language_english">English</string>
     <string name="settings_section_permissions">SMS access</string>
     <string name="settings_section_background">Background delivery</string>
     <string name="settings_section_queue">Upload queue</string>
@@ -145,7 +185,21 @@
     <string name="status_not_configured">Not configured yet</string>
     <string name="status_permission_granted">SMS permission granted</string>
     <string name="status_permission_missing">SMS permission missing</string>
+    <string name="status_receive_sms_granted">Receive SMS: allowed</string>
+    <string name="status_receive_sms_missing">Receive SMS: not allowed</string>
+    <string name="status_read_sms_granted">Read inbox SMS: allowed</string>
+    <string name="status_read_sms_missing">Read inbox SMS: not allowed</string>
+    <string name="status_notifications_granted">Notifications: allowed</string>
+    <string name="status_notifications_missing">Notifications: blocked</string>
+    <string name="notifications_help">Payment and upload alerts need notification permission. If Android stopped asking, open system settings.</string>
     <string name="status_queue_empty">Nothing waiting to upload</string>
+    <string name="queue_oldest">Oldest queued SMS: %1$s</string>
+    <string name="queue_error">Queue storage problem: %1$s</string>
+    <string name="queue_warning">Queue warning: %1$s</string>
+    <string name="require_confirmation">Confirm payment actions</string>
+    <string name="require_confirmation_help">Ask for the phone PIN, pattern, password, or biometric before approving, rejecting, recording, or cancelling.</string>
+    <string name="disconnect_title">Disconnect this phone?</string>
+    <string name="disconnect_body">This removes the server and device token, clears the SMS queue and offline cache, and cancels scheduled uploads. The server-side device stays registered until you revoke it from the dashboard.</string>
     <plurals name="status_queue_count">
         <item quantity="one">%1$d SMS waiting to upload</item>
         <item quantity="other">%1$d SMS waiting to upload</item>
@@ -173,6 +227,8 @@
     <string name="notice_invalid_server">Enter a full http:// or https:// server URL and a device token first.</string>
     <string name="notice_invalid_server_https">Enter a valid https:// server URL and a device token.</string>
     <string name="notice_read_sms_needed">Allow SMS access before scanning the inbox.</string>
+    <string name="watchdog_queue_stuck">%1$d SMS have been waiting for %2$d minutes.</string>
+    <string name="watchdog_server_unreachable">Background check could not reach the server.</string>
 
     <!-- Invoice statuses -->
     <string name="status_draft">Draft</string>

@@ -50,3 +50,8 @@ tmp/
 .tmp/
 sandbox-data/
 exports/
+
+# Android release signing (never commit)
+android/keystore.properties
+*.jks
+*.keystore

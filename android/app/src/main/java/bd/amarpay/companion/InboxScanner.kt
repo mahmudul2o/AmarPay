@@ -14,6 +14,7 @@ object InboxScanner {
 
     fun scan(context: Context, limit: Int = 300): ScanResult {
         val settings = SettingsStore(context).load()
+        if (!settings.isConfigured) return ScanResult(0, 0)
         val patterns = settings.senderPatterns
         if (patterns.isEmpty()) return ScanResult(0, 0)
 
@@ -47,7 +48,7 @@ object InboxScanner {
                 if (body.isBlank()) continue
 
                 val receivedAt = cursor.getLong(dateIndex)
-                if (queue.add(sender, body, receivedAt)) {
+                if (queue.add(sender, body, receivedAt, settings.normalizedServerUrl)) {
                     queued += 1
                 }
             }

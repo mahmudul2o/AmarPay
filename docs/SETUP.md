@@ -122,7 +122,7 @@ To create an invoice, open <http://127.0.0.1:8000/admin/invoices/new> or use the
 .venv/bin/python -m app.cli list-invoices
 ```
 
-The device token is printed once and stored hashed on the server. The command also prints an `amarpay://pair` link and a terminal QR code. Scan or paste it in the Android app; do not commit it.
+The device token is printed once (for manual setup) and stored hashed on the server. The command also prints a single-use `amarpay://pair` link containing a 10-minute pairing code and a terminal QR code. Scan or paste it in the Android app; do not commit it.
 
 ---
 
@@ -182,8 +182,9 @@ Then connect the app in one of two ways:
 **QR pairing (recommended).** Open <http://127.0.0.1:8000/admin/devices>, enter a phone
 name and the server URL `http://127.0.0.1:8000`, and press **Generate QR code**. In the
 app press **Scan pairing QR** and point the camera at the code. You can also paste the
-pairing link into the app, or open it as a deep link. The server URL and device token are
-filled in automatically.
+pairing link into the app, or open it as a deep link. Confirm the server host shown in the
+app; the single-use code is then exchanged for a fresh device token that stays encrypted
+on the phone. Codes expire after 10 minutes and can be used once.
 
 **Manual setup.** In the app's Settings screen open **Manual setup** and type the server
 URL `http://127.0.0.1:8000` and a device token from `create-device` or the dashboard.
@@ -197,9 +198,13 @@ Without `adb reverse`, use the laptop's LAN address, for example `http://192.168
 1. Pair with a QR code, or paste the server URL and device token.
 2. Press **Test connection**.
 3. Press **Allow SMS access** and grant receive/read SMS.
-4. Keep the default allowlist (`bkash, nagad, rocket, upay`) or add the short codes your wallet uses.
-5. Send a small real payment to your own wallet with a separate phone.
-6. Confirm the invoice page shows the result.
+4. Allow notifications on the dashboard/settings onboarding card.
+5. Disable battery optimization for AmarPay (Settings → Background delivery).
+6. Keep the default allowlist (`bkash, nagad, rocket, upay`) or add the short codes your wallet uses.
+7. Optionally enable **Confirm payment actions** to require PIN/pattern/password/biometric before approve/reject/manual/cancel.
+8. Choose বাংলা or English in Settings (Bangla is the default).
+9. Send a small real payment to your own wallet with a separate phone.
+10. Confirm the invoice page shows the result.
 
 The verified sender names are `bKash` and `NAGAD`; both match the default lowercase allowlist. Add short codes or other sender names if your wallet uses them.
 
@@ -208,10 +213,33 @@ The **Scan recent SMS** button imports older allowlisted wallet messages. **Uplo
 ### 5. Distribution and battery notes
 
 - The app is meant to be sideloaded; Google Play restricts SMS permissions.
-- On phones with aggressive battery management, disable battery optimization for this app so background uploads are not delayed.
+- On phones with aggressive battery management, disable battery optimization for this app so background uploads are not delayed. A periodic WorkManager watchdog retries stuck uploads every 15 minutes, but OEM battery settings can still delay SMS delivery.
 - Do not install the app on a phone shared with other people.
-- Cleartext HTTP is currently allowed for local testing. Before real use, put the server behind HTTPS and use an `https://` URL.
-- The device token and queued SMS are encrypted with an Android Keystore key.
+- Debug builds allow cleartext HTTP for local testing; release builds require HTTPS and only allow the configured host (`amarpay.allowedHost`, default `pay.poricroma.store`).
+- The device token, queued SMS, and offline cache are encrypted with an Android Keystore key. The app sets `FLAG_SECURE` to block screenshots.
+- Changing the paired server clears queued SMS and cached data so SMS from one server cannot be uploaded to another.
+
+### Release signing
+
+Create a keystore outside the repository, then create `android/keystore.properties`
+(ignored by git) with:
+
+```properties
+storeFile=/absolute/path/to/amarpay-release.jks
+storePassword=...
+keyAlias=amarpay
+keyPassword=...
+```
+
+The release build signs automatically when that file exists and enables R8 shrinking.
+Version code/name live in `android/app/build.gradle.kts` (`versionCode = 2`, `versionName = "0.2.0"`). Build with:
+
+```bash
+cd android
+./gradlew :app:assembleRelease
+```
+
+Never commit the keystore or `keystore.properties`. CI runs the Android debug build, JVM unit tests, and lint alongside the Python checks.
 
 ---
 

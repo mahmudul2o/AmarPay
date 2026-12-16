@@ -5,7 +5,7 @@
   <div>
     <p class="eyebrow"><a href="/admin/devices">Devices</a> / Pair again</p>
     <h1>{{ device.name }}</h1>
-    <p>Generate a new QR code for this phone. Its current token stops working immediately.</p>
+    <p>Generate a new single-use QR code for this phone. The current phone keeps working until the new code is scanned, then its old token stops working.</p>
   </div>
 </section>
 
@@ -19,8 +19,8 @@
     <button type="submit" class="primary-button">Generate new QR</button>
   </form>
   <p class="small-note">
-    Use this after reinstalling the app. The SMS queue on the phone is untouched; only the
-    connection credentials change.
+    The QR code expires in 10 minutes and can be used once. Use this after reinstalling the app.
+    The phone confirms the server address before connecting.
   </p>
 </section>
 {% endblock %}

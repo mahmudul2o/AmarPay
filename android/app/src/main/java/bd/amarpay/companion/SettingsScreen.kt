@@ -1,8 +1,10 @@
 package bd.amarpay.companion
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -20,10 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,21 +51,48 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.time.Instant
 
 @Composable
 fun SettingsScreen(
     viewModel: MainViewModel,
     canReceiveSms: Boolean,
     canReadSms: Boolean,
-    onRequestPermissions: () -> Unit,
+    canPostNotifications: Boolean,
+    onRequestSmsPermissions: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
 ) {
     val context = LocalContext.current
     var ignoringBatteryOpt by remember {
         mutableStateOf(isBatteryOptimizationDisabled(context))
     }
+    var showDisconnect by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         ignoringBatteryOpt = isBatteryOptimizationDisabled(context)
+    }
+
+    if (showDisconnect) {
+        AlertDialog(
+            onDismissRequest = { showDisconnect = false },
+            title = { Text(stringResource(R.string.disconnect_title)) },
+            text = { Text(stringResource(R.string.disconnect_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDisconnect = false
+                        viewModel.disconnect()
+                    },
+                ) {
+                    Text(stringResource(R.string.action_disconnect))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnect = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     Column(
@@ -79,19 +110,30 @@ fun SettingsScreen(
 
         ConnectionCard(viewModel)
 
+        LanguageCard()
+
         SmsAccessCard(
             viewModel = viewModel,
             canReceiveSms = canReceiveSms,
             canReadSms = canReadSms,
-            onRequestPermissions = onRequestPermissions,
+            onRequestSmsPermissions = onRequestSmsPermissions,
+        )
+
+        NotificationCard(
+            canPostNotifications = canPostNotifications,
+            onRequestNotificationPermission = onRequestNotificationPermission,
         )
 
         BackgroundDeliveryCard(
+            viewModel = viewModel,
             ignoringBatteryOpt = ignoringBatteryOpt,
             onOpenBatterySettings = { openBatterySettings(context) },
         )
 
-        QueueCard(viewModel)
+        QueueCard(
+            viewModel = viewModel,
+            onDisconnect = { showDisconnect = true },
+        )
 
         HelpCard()
 
@@ -311,12 +353,44 @@ private fun ConnectionCard(viewModel: MainViewModel) {
 }
 
 @Composable
+private fun LanguageCard() {
+    val context = LocalContext.current
+    val current = AppLocale.current(context)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionTitle(stringResource(R.string.settings_section_language))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    AppLocale.BANGLA to R.string.language_bangla,
+                    AppLocale.ENGLISH to R.string.language_english,
+                ).forEach { (code, label) ->
+                    FilterChip(
+                        selected = current == code,
+                        onClick = {
+                            if (current != code) {
+                                AppLocale.set(context, code)
+                                (context as? Activity)?.recreate()
+                            }
+                        },
+                        label = { Text(stringResource(label)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SmsAccessCard(
     viewModel: MainViewModel,
     canReceiveSms: Boolean,
     canReadSms: Boolean,
-    onRequestPermissions: () -> Unit,
+    onRequestSmsPermissions: () -> Unit,
 ) {
+    val context = LocalContext.current
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -324,28 +398,22 @@ private fun SmsAccessCard(
         ) {
             SectionTitle(stringResource(R.string.settings_section_permissions))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = if (canReceiveSms) Icons.Filled.Check else Icons.Filled.Warning,
-                    contentDescription = null,
-                    tint = if (canReceiveSms) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                )
-                Text(
-                    text = if (canReceiveSms) {
-                        stringResource(R.string.status_permission_granted)
-                    } else {
-                        stringResource(R.string.status_permission_missing)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            PermissionRow(
+                granted = canReceiveSms,
+                label = if (canReceiveSms) {
+                    stringResource(R.string.status_receive_sms_granted)
+                } else {
+                    stringResource(R.string.status_receive_sms_missing)
+                },
+            )
+            PermissionRow(
+                granted = canReadSms,
+                label = if (canReadSms) {
+                    stringResource(R.string.status_read_sms_granted)
+                } else {
+                    stringResource(R.string.status_read_sms_missing)
+                },
+            )
 
             Text(
                 text = stringResource(R.string.sms_access_help),
@@ -363,22 +431,28 @@ private fun SmsAccessCard(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!canReceiveSms || !canReadSms) {
+            if (!canReceiveSms || !canReadSms) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
-                        onClick = onRequestPermissions,
+                        onClick = onRequestSmsPermissions,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.action_grant))
                     }
+                    OutlinedButton(
+                        onClick = { openAppSettings(context) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.action_open_settings))
+                    }
                 }
-                OutlinedButton(
-                    onClick = viewModel::scanInbox,
-                    enabled = !viewModel.busy,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.action_scan))
-                }
+            }
+            OutlinedButton(
+                onClick = viewModel::scanInbox,
+                enabled = !viewModel.busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_scan))
             }
 
             if (!canReadSms) {
@@ -393,7 +467,71 @@ private fun SmsAccessCard(
 }
 
 @Composable
+private fun PermissionRow(granted: Boolean, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = if (granted) Icons.Filled.Check else Icons.Filled.Warning,
+            contentDescription = null,
+            tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun NotificationCard(
+    canPostNotifications: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+) {
+    val context = LocalContext.current
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionTitle(stringResource(R.string.settings_section_notifications))
+            PermissionRow(
+                granted = canPostNotifications,
+                label = if (canPostNotifications) {
+                    stringResource(R.string.status_notifications_granted)
+                } else {
+                    stringResource(R.string.status_notifications_missing)
+                },
+            )
+            Text(
+                text = stringResource(R.string.notifications_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!canPostNotifications) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = onRequestNotificationPermission,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.action_allow_notifications))
+                    }
+                    OutlinedButton(
+                        onClick = { openNotificationSettings(context) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.action_open_settings))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BackgroundDeliveryCard(
+    viewModel: MainViewModel,
     ignoringBatteryOpt: Boolean,
     onOpenBatterySettings: () -> Unit,
 ) {
@@ -436,12 +574,33 @@ private fun BackgroundDeliveryCard(
                     Text(stringResource(R.string.action_battery_settings))
                 }
             }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.require_confirmation),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.require_confirmation_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = viewModel.requireConfirmation,
+                    onCheckedChange = viewModel::updateRequireConfirmation,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun QueueCard(viewModel: MainViewModel) {
+private fun QueueCard(viewModel: MainViewModel, onDisconnect: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -474,6 +633,29 @@ private fun QueueCard(viewModel: MainViewModel) {
                 }
             }
 
+            if (viewModel.pendingCount > 0 && viewModel.queueOldestAt > 0) {
+                val age = relativeTimeText(viewModel.queueOldestAt)
+                Text(
+                    text = stringResource(R.string.queue_oldest, age),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            viewModel.queueError?.let { error ->
+                Text(
+                    text = stringResource(R.string.queue_error, error),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            viewModel.queueWarning?.let { warning ->
+                Text(
+                    text = stringResource(R.string.queue_warning, warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -493,6 +675,15 @@ private fun QueueCard(viewModel: MainViewModel) {
                     checked = viewModel.autoUpload,
                     onCheckedChange = viewModel::updateAutoUpload,
                 )
+            }
+
+            if (viewModel.isConfigured || viewModel.pendingCount > 0) {
+                OutlinedButton(
+                    onClick = onDisconnect,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_disconnect))
+                }
             }
         }
     }
@@ -530,7 +721,7 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun relativeTimeText(epochMillis: Long): String =
-    relativeTime(java.time.Instant.ofEpochMilli(epochMillis)).orEmpty()
+    relativeTime(Instant.ofEpochMilli(epochMillis)).orEmpty()
 
 private fun isBatteryOptimizationDisabled(context: Context): Boolean {
     val manager = context.getSystemService(PowerManager::class.java) ?: return true
@@ -538,10 +729,32 @@ private fun isBatteryOptimizationDisabled(context: Context): Boolean {
 }
 
 private fun openBatterySettings(context: Context) {
-    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+    val direct = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}"),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(direct) }.isSuccess) return
+    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    runCatching { context.startActivity(fallback) }
+}
+
+private fun openAppSettings(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
+}
+
+internal fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(intent) }.isSuccess) return
+    openAppSettings(context)
 }
 
 private fun readClipboardText(context: Context): String? {

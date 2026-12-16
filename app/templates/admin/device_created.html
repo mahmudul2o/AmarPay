@@ -5,13 +5,13 @@
   <div>
     <p class="eyebrow"><a href="/admin/devices">Devices</a> / Pair</p>
     <h1>{{ device.name }}</h1>
-    <p>Open the AmarPay app on your phone and scan this QR code. It is shown only once.</p>
+    <p>Open the AmarPay app on your phone and scan this QR code. It is single-use and expires in 10 minutes.</p>
   </div>
 </section>
 
 <div class="notice notice-warning admin-notice">
-  <strong>Scan this QR code now.</strong>
-  <span>The device token cannot be viewed again. If you lose it, revoke this device and pair again.</span>
+  <strong>Scan this QR code within 10 minutes.</strong>
+  <span>The code works once. Only the phone that scans it receives the device token. If it expires, press Pair again.</span>
 </div>
 
 <section class="panel qr-panel">
@@ -26,7 +26,7 @@
     </dl>
 
     <label class="field">
-      <span>Pairing link</span>
+      <span>Pairing link (single-use code)</span>
       <input id="pairing-uri" type="text" value="{{ pairing_uri }}" readonly onfocus="this.select()" autocomplete="off">
     </label>
 

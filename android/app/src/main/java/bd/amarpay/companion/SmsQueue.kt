@@ -1,9 +1,12 @@
 package bd.amarpay.companion
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 
 data class QueuedSms(
@@ -11,6 +14,14 @@ data class QueuedSms(
     val sender: String,
     val message: String,
     val receivedAtMillis: Long,
+    val serverUrl: String = "",
+)
+
+data class QueueStats(
+    val count: Int,
+    val oldestReceivedAtMillis: Long?,
+    val lastError: String?,
+    val evictionWarning: String?,
 )
 
 /**
@@ -18,7 +29,8 @@ data class QueuedSms(
  * from Android storage so they can be verified in fast local unit tests.
  */
 internal object QueueBuffer {
-    const val DEFAULT_MAX_ITEMS = 200
+    // Large enough that a long offline period cannot normally evict a payment SMS.
+    const val DEFAULT_MAX_ITEMS = 1000
 
     fun enqueue(
         existing: List<QueuedSms>,
@@ -26,6 +38,7 @@ internal object QueueBuffer {
         message: String,
         receivedAtMillis: Long,
         id: String,
+        serverUrl: String = "",
         maxItems: Int = DEFAULT_MAX_ITEMS,
     ): List<QueuedSms>? {
         if (existing.any { it.sender == sender && it.message == message }) {
@@ -37,6 +50,7 @@ internal object QueueBuffer {
             sender = sender,
             message = message,
             receivedAtMillis = receivedAtMillis,
+            serverUrl = serverUrl.trim().trimEnd('/'),
         )
         while (next.size > maxItems) {
             next.removeAt(0)
@@ -46,64 +60,172 @@ internal object QueueBuffer {
 
     fun removeById(existing: List<QueuedSms>, id: String): List<QueuedSms> =
         existing.filterNot { it.id == id }
+
+    fun forServer(existing: List<QueuedSms>, serverUrl: String): List<QueuedSms> {
+        val normalized = serverUrl.trim().trimEnd('/')
+        return existing.filter {
+            it.serverUrl.isBlank() || it.serverUrl.trim().trimEnd('/') == normalized
+        }
+    }
 }
 
 /**
  * Durable encrypted queue so an SMS is never lost when the phone is offline.
- * The whole queue is encrypted via Android Keystore and rewritten atomically.
+ * Writes are atomic with a backup copy; read failures never overwrite the
+ * existing queue. Each item is bound to the server it was received for so a
+ * re-pairing cannot upload old SMS to a different server.
  */
 class SmsQueue(context: Context) {
-    private val file = File(context.applicationContext.filesDir, FILE_NAME)
+    private val appContext = context.applicationContext
+    private val file = File(appContext.filesDir, FILE_NAME)
+    private val backup = File(appContext.filesDir, "$FILE_NAME.bak")
+    private val temp = File(appContext.filesDir, "$FILE_NAME.tmp")
+    private val meta = appContext.getSharedPreferences(META_FILE, Context.MODE_PRIVATE)
 
-    fun add(sender: String, message: String, receivedAtMillis: Long): Boolean =
-        synchronized(LOCK) {
-            val items = read()
-            val updated = QueueBuffer.enqueue(
-                existing = items,
-                sender = sender,
-                message = message,
-                receivedAtMillis = receivedAtMillis,
-                id = UUID.randomUUID().toString(),
-            ) ?: return@synchronized false
-            write(updated)
-            true
+    fun add(
+        sender: String,
+        message: String,
+        receivedAtMillis: Long,
+        serverUrl: String = "",
+    ): Boolean = synchronized(LOCK) {
+        val items = try {
+            load()
+        } catch (error: Exception) {
+            recordError(error.message ?: "Queue storage could not be read")
+            return@synchronized false
         }
+        val willEvict = items.size >= QueueBuffer.DEFAULT_MAX_ITEMS
+        val evicted = items.firstOrNull()
+        val updated = QueueBuffer.enqueue(
+            existing = items,
+            sender = sender,
+            message = message,
+            receivedAtMillis = receivedAtMillis,
+            id = UUID.randomUUID().toString(),
+            serverUrl = serverUrl.trim().trimEnd('/'),
+        ) ?: return@synchronized false
+        if (!write(updated)) {
+            recordError("Queue storage could not be written")
+            return@synchronized false
+        }
+        clearError()
+        if (willEvict && evicted != null) {
+            meta.edit {
+                putString(
+                    KEY_WARNING,
+                    "Oldest queued SMS from ${evicted.sender} was evicted because the queue reached ${QueueBuffer.DEFAULT_MAX_ITEMS} items.",
+                )
+            }
+        }
+        true
+    }
 
-    fun peek(): QueuedSms? = synchronized(LOCK) { read().firstOrNull() }
+    fun peek(): QueuedSms? = synchronized(LOCK) {
+        readOrNull()?.firstOrNull()
+    }
+
+    fun peekForServer(serverUrl: String): QueuedSms? = synchronized(LOCK) {
+        val normalized = serverUrl.trim().trimEnd('/')
+        readOrNull()?.firstOrNull { it.serverUrl.isBlank() || it.serverUrl == normalized }
+    }
 
     fun remove(id: String) {
         synchronized(LOCK) {
-            write(QueueBuffer.removeById(read(), id))
+            val items = try {
+                load()
+            } catch (error: Exception) {
+                recordError(error.message ?: "Queue storage could not be read")
+                return
+            }
+            if (!write(QueueBuffer.removeById(items, id))) {
+                recordError("Queue storage could not be written")
+            }
         }
     }
 
-    fun size(): Int = synchronized(LOCK) { read().size }
+    fun clear() {
+        synchronized(LOCK) {
+            val previous = File(file.parentFile, "$FILE_NAME.previous")
+            listOf(file, backup, temp, previous).forEach { runCatching { it.delete() } }
+            meta.edit { clear() }
+        }
+    }
 
-    private fun read(): List<QueuedSms> = runCatching {
-        if (!file.exists()) return emptyList()
-        val raw = file.readText()
-        val plaintext = CryptoBox.decryptOrNull(raw) ?: return emptyList()
+    fun size(): Int = synchronized(LOCK) { readOrNull()?.size ?: 0 }
+
+    fun stats(): QueueStats = synchronized(LOCK) {
+        val items = readOrNull()
+        QueueStats(
+            count = items?.size ?: 0,
+            oldestReceivedAtMillis = items?.minOfOrNull { it.receivedAtMillis },
+            lastError = meta.getString(KEY_ERROR, null),
+            evictionWarning = meta.getString(KEY_WARNING, null),
+        )
+    }
+
+    private fun readOrNull(): List<QueuedSms>? = try {
+        load()
+    } catch (error: Exception) {
+        recordError(error.message ?: "Queue storage could not be read")
+        null
+    }
+
+    private fun load(): List<QueuedSms> {
+        val primaryResult = runCatching { readFile(file) }
+        if (primaryResult.isSuccess) {
+            val primary = primaryResult.getOrNull()
+            if (primary != null) {
+                if (!CryptoBox.isEncrypted(file.readText()) && primary.isNotEmpty()) {
+                    write(primary)
+                }
+                return primary
+            }
+        }
+        val backupResult = runCatching { readFile(backup) }
+        if (backupResult.isSuccess) {
+            val restored = backupResult.getOrNull()
+            if (restored != null) {
+                runCatching {
+                    temp.writeBytes(backup.readBytes())
+                    replacePrimary(temp)
+                }
+                return restored
+            }
+        }
+        if (file.exists() || backup.exists()) {
+            throw IOException("Queued SMS file is corrupt; kept on disk for recovery")
+        }
+        return emptyList()
+    }
+
+    private fun readFile(source: File): List<QueuedSms>? {
+        if (!source.exists()) return null
+        val raw = source.readText()
+        if (raw.isBlank()) return emptyList()
+        val plaintext = CryptoBox.decryptOrNull(raw)
+            ?: throw IOException("Queued SMS file could not be decrypted")
         val array = JSONArray(plaintext)
-        val parsed = buildList {
+        return buildList {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val sender = item.optString("sender")
+                val message = item.optString("message")
+                if (id.isBlank() || sender.isBlank() || message.isBlank()) continue
                 add(
                     QueuedSms(
-                        id = item.optString("id"),
-                        sender = item.optString("sender"),
-                        message = item.optString("message"),
+                        id = id,
+                        sender = sender,
+                        message = message,
                         receivedAtMillis = item.optLong("received_at"),
+                        serverUrl = item.optString("server_url"),
                     ),
                 )
             }
         }
-        if (!CryptoBox.isEncrypted(raw) && parsed.isNotEmpty()) {
-            write(parsed)
-        }
-        parsed
-    }.getOrDefault(emptyList())
+    }
 
-    private fun write(items: List<QueuedSms>) {
+    private fun write(items: List<QueuedSms>): Boolean = try {
         val array = JSONArray()
         items.forEach { item ->
             array.put(
@@ -111,24 +233,59 @@ class SmsQueue(context: Context) {
                     .put("id", item.id)
                     .put("sender", item.sender)
                     .put("message", item.message)
-                    .put("received_at", item.receivedAtMillis),
+                    .put("received_at", item.receivedAtMillis)
+                    .put("server_url", item.serverUrl),
             )
         }
-        val payload = if (items.isEmpty()) "" else CryptoBox.encrypt(array.toString())
-        val temp = File(file.parentFile, "$FILE_NAME.tmp")
-        temp.writeText(payload)
+        val payload = CryptoBox.encrypt(array.toString())
+        FileOutputStream(temp).use { stream ->
+            stream.write(payload.toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+        }
+        replacePrimary(temp)
+        true
+    } catch (_: Exception) {
+        temp.delete()
+        false
+    }
+
+    @Throws(IOException::class)
+    private fun replacePrimary(source: File) {
+        val previous = File(file.parentFile, "$FILE_NAME.previous")
+        if (previous.exists()) previous.delete()
+        if (file.exists()) {
+            runCatching { file.copyTo(previous, overwrite = true) }
+                .getOrElse { throw IOException("Could not back up queued SMS") }
+        }
         if (file.exists() && !file.delete()) {
-            temp.delete()
-            return
+            previous.delete()
+            throw IOException("Could not replace queued SMS")
         }
-        if (!temp.renameTo(file)) {
-            temp.copyTo(file, overwrite = true)
-            temp.delete()
+        if (!source.renameTo(file)) {
+            previous.copyTo(file, overwrite = true)
+            source.delete()
+            previous.delete()
+            throw IOException("Could not save queued SMS")
         }
+        if (previous.exists()) {
+            previous.renameTo(backup)
+            previous.delete()
+        }
+    }
+
+    private fun recordError(message: String) {
+        meta.edit { putString(KEY_ERROR, message) }
+    }
+
+    private fun clearError() {
+        meta.edit { remove(KEY_ERROR) }
     }
 
     private companion object {
         val LOCK = Any()
         const val FILE_NAME = "pending_sms.json"
+        const val META_FILE = "amarpay_queue_meta"
+        const val KEY_ERROR = "last_error"
+        const val KEY_WARNING = "eviction_warning"
     }
 }

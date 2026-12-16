@@ -42,9 +42,9 @@ from app.services.invoices import (
     add_payment_account,
     create_device,
     create_invoice,
+    create_pairing_code,
     expire_stale_invoices,
     parse_amount,
-    rotate_device_token,
 )
 from app.services.qr import qr_svg
 from app.services.review import (
@@ -844,7 +844,7 @@ def devices_create(
     if not cleaned_server.startswith(("https://", "http://")):
         return render_error("Enter a full http:// or https:// server URL.")
 
-    device, token = create_device(db, name=cleaned_name, platform="android")
+    device, _token = create_device(db, name=cleaned_name, platform="android")
     record_audit(
         db,
         actor=admin.email,
@@ -857,19 +857,24 @@ def devices_create(
     db.commit()
     db.refresh(device)
 
-    return _render_device_qr(request, admin, device, token, cleaned_server)
+    return _render_device_qr(request, admin, device, cleaned_server, db)
 
 
 def _render_device_qr(
     request: Request,
     admin: AdminUser,
     device: Device,
-    token: str,
     server_url: str,
+    db: Session,
 ):
+    try:
+        code = create_pairing_code(db, device)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
     pairing_uri = (
         f"amarpay://pair?server={quote(server_url, safe='')}"
-        f"&token={quote(token, safe='')}"
+        f"&code={quote(code, safe='')}"
     )
     return templates.TemplateResponse(
         request=request,
@@ -931,15 +936,13 @@ def device_pair_again(
     if not cleaned_server.startswith(("https://", "http://")):
         raise HTTPException(status_code=400, detail="Enter a full server URL.")
 
-    try:
-        token = rotate_device_token(db, device)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if device.status != DeviceStatus.ACTIVE.value:
+        raise HTTPException(status_code=409, detail="Only an active phone can be paired again.")
 
     record_audit(
         db,
         actor=admin.email,
-        action="device.token_rotated",
+        action="device.pairing_code_created",
         target_type="device",
         target_id=device.id,
         detail=f"{device.name} · {cleaned_server}",
@@ -947,7 +950,7 @@ def device_pair_again(
     )
     db.commit()
     db.refresh(device)
-    return _render_device_qr(request, admin, device, token, cleaned_server)
+    return _render_device_qr(request, admin, device, cleaned_server, db)
 
 
 @router.post("/devices/{device_id}/revoke")

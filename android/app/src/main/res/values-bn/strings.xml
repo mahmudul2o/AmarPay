@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AmarPay</string>
+
+    <string name="action_settings">সেটিংস</string>
+    <string name="action_refresh">রিফ্রেশ</string>
+    <string name="action_back">পেছনে</string>
+    <string name="action_approve">পরিশোধিত চিহ্নিত করুন</string>
+    <string name="action_reject">বাতিল করুন</string>
+    <string name="action_retry">আবার চেষ্টা করুন</string>
+    <string name="action_save">সেটিংস সেভ করুন</string>
+    <string name="action_test">সংযোগ পরীক্ষা করুন</string>
+    <string name="action_upload">এখনই আপলোড করুন</string>
+    <string name="action_scan">সাম্প্রতিক SMS স্ক্যান করুন</string>
+    <string name="action_grant">SMS অনুমতি দিন</string>
+    <string name="action_cancel">বাতিল</string>
+    <string name="action_create">তৈরি করুন</string>
+    <string name="action_new_invoice">নতুন ইনভয়েস</string>
+    <string name="action_load_more">আরও ইনভয়েস লোড করুন</string>
+    <string name="action_copy_pay_link">লিংক কপি করুন</string>
+    <string name="action_share_pay_link">লিংক শেয়ার করুন</string>
+    <string name="action_record_manual">ম্যানুয়াল পেমেন্ট লিপিবদ্ধ করুন</string>
+    <string name="action_record_payment">পেমেন্ট লিপিবদ্ধ করুন</string>
+    <string name="action_cancel_invoice">ইনভয়েস বাতিল করুন</string>
+    <string name="action_connect">সংযুক্ত করুন</string>
+    <string name="action_disconnect">এই ফোন বিচ্ছিন্ন করুন</string>
+    <string name="action_open_settings">সেটিংস খুলুন</string>
+    <string name="action_allow_notifications">নোটিফিকেশন অনুমতি দিন</string>
+    <string name="action_paste_pairing">পেয়ারিং লিংক পেস্ট করুন</string>
+    <string name="action_scan_qr">পেয়ারিং QR স্ক্যান করুন</string>
+    <string name="action_manual_setup">ম্যানুয়াল সেটআপ</string>
+    <string name="action_hide_manual">ম্যানুয়াল সেটআপ লুকান</string>
+    <string name="action_battery_settings">ব্যাটারি সেটিংস</string>
+
+    <!-- Invoices -->
+    <string name="dashboard_outstanding">বাকি আছে</string>
+    <string name="dashboard_collected_today">আজ</string>
+    <string name="dashboard_awaiting">অপেক্ষমাণ</string>
+    <string name="dashboard_to_verify">যাচাই বাকি</string>
+    <string name="dashboard_paid">পরিশোধিত</string>
+    <string name="dashboard_unmatched">অমিল SMS</string>
+    <string name="dashboard_updated">আপডেট %1$s</string>
+    <string name="dashboard_never_loaded">এখনো লোড হয়নি</string>
+    <string name="dashboard_cached">অফলাইন · সংরক্ষিত %1$s</string>
+    <string name="detail_cached">%1$s-এর সংরক্ষিত তথ্য দেখানো হচ্ছে।</string>
+
+    <string name="section_reviews">আপনার পর্যালোচনা প্রয়োজন</string>
+    <string name="section_unmatched">অমিল ওয়ালেট SMS</string>
+    <string name="section_invoices">ইনভয়েসসমূহ</string>
+    <string name="reviews_empty">সিদ্ধান্তের জন্য কোনো পেমেন্ট অপেক্ষা করছে না।</string>
+    <string name="invoices_empty">এখনো কোনো ইনভয়েস নেই।</string>
+    <string name="invoices_search_empty">"%1$s"-এর সাথে মিলে এমন ইনভয়েস নেই।</string>
+    <string name="search_invoices_hint">ক্লায়েন্ট, ইনভয়েস নম্বর বা বিবরণ খুঁজুন</string>
+    <string name="action_clear">মুছুন</string>
+    <string name="review_sender">প্রেরক %1$s</string>
+    <string name="review_trx">TrxID %1$s</string>
+    <string name="review_note">সার্ভার নোট: %1$s</string>
+    <string name="evidence_sms_matched">ওয়ালেট SMS পাওয়া গেছে: %1$s · TrxID %2$s</string>
+    <string name="evidence_sms_missing">এখনো মিলে এমন ওয়ালেট SMS আসেনি।</string>
+    <string name="evidence_balance_change">ব্যালেন্স: %1$s → %2$s</string>
+    <string name="evidence_balance_only">ব্যালেন্স: %1$s</string>
+    <string name="evidence_amount_diff">পরিমাণের পার্থক্য %1$s</string>
+    <string name="evidence_balance_mismatch">ব্যালেন্স যাচাইয়ের জন্য ম্যানুয়াল পর্যালোচনা প্রয়োজন।</string>
+    <string name="evidence_balance_target">বর্তমান ব্যালেন্স %1$s · প্রত্যাশিত %2$s</string>
+    <string name="evidence_sender_mismatch">SMS প্রেরক (%1$s) জমা দেওয়া প্রেরক থেকে আলাদা</string>
+    <string name="invoice_due">শেষ তারিখ %1$s</string>
+    <string name="invoice_no_due">শেষ তারিখ নেই</string>
+    <string name="invoice_expired">পেমেন্ট সময়সীমা শেষ</string>
+    <string name="invoice_expires_soon">১ মিনিটের মধ্যে শেষ হবে</string>
+    <string name="invoice_expires_min">%1$d মিনিটে শেষ হবে</string>
+    <string name="payment_window_remaining">পেমেন্ট সময়সীমা: %1$d:%2$02d বাকি</string>
+    <string name="payment_window_waiting">পেমেন্ট জমা হয়েছে — নিশ্চিতকরণের অপেক্ষায়।</string>
+    <string name="detail_notes">নোট: %1$s</string>
+    <string name="detail_redirect">পেমেন্টের পর: %1$s</string>
+    <string name="unmatched_tap_hint">খোলা ইনভয়েসের সাথে যুক্ত করতে ট্যাপ করুন</string>
+    <string name="assign_sms_title">SMS একটি ইনভয়েসের সাথে যুক্ত করুন</string>
+    <string name="assign_sms_empty">খোলা ইনভয়েস পাওয়া যায়নি। আগে একটি তৈরি করুন বা ফিল্টার "সব" করুন।</string>
+
+    <string name="filter_all">সব</string>
+    <string name="filter_open">খোলা</string>
+    <string name="filter_paid">পরিশোধিত</string>
+
+    <!-- Create invoice -->
+    <string name="create_invoice_title">নতুন ইনভয়েস</string>
+    <string name="field_client_name">ক্লায়েন্টের নাম</string>
+    <string name="field_description">বিবরণ</string>
+    <string name="field_amount_bdt">পরিমাণ (BDT)</string>
+    <string name="field_client_phone">ক্লায়েন্টের ফোন (ঐচ্ছিক)</string>
+    <string name="field_client_email">ক্লায়েন্টের ইমেইল (ঐচ্ছিক)</string>
+    <string name="field_due_date">শেষ তারিখ (ঐচ্ছিক)</string>
+    <string name="field_due_date_hint">YYYY-MM-DD</string>
+    <string name="field_redirect_url">রিডাইরেক্ট URL (ঐচ্ছিক)</string>
+    <string name="field_notes">নোট (ঐচ্ছিক)</string>
+    <string name="notice_invoice_created">%1$s তৈরি হয়েছে।</string>
+    <string name="notice_invoice_fields_required">ক্লায়েন্টের নাম, বিবরণ ও পরিমাণ দিন।</string>
+
+    <!-- Invoice detail & manual payment -->
+    <string name="detail_loading">ইনভয়েসের বিস্তারিত লোড হচ্ছে…</string>
+    <string name="detail_client">ক্লায়েন্ট</string>
+    <string name="detail_description">বিবরণ</string>
+    <string name="detail_submissions">গ্রাহকের জমা দেওয়া পেমেন্ট</string>
+    <string name="detail_manual_payments">ম্যানুয়াল পেমেন্ট</string>
+    <string name="detail_sms_events">ওয়ালেট SMS</string>
+    <string name="detail_no_submissions">এখনো কোনো গ্রাহক পেমেন্ট জমা দেননি।</string>
+    <string name="detail_no_sms">মিলে এমন কোনো ওয়ালেট SMS সংরক্ষিত নেই।</string>
+    <string name="manual_dialog_title">ম্যানুয়াল পেমেন্ট লিপিবদ্ধ করুন</string>
+    <string name="manual_dialog_method">মাধ্যম</string>
+    <string name="manual_method_cash">নগদ</string>
+    <string name="manual_method_bank">ব্যাংক</string>
+    <string name="manual_method_wallet">ওয়ালেট</string>
+    <string name="manual_method_other">অন্যান্য</string>
+    <string name="manual_field_reference">TrxID / রেফারেন্স (ঐচ্ছিক)</string>
+    <string name="manual_field_note">নোট (ঐচ্ছিক)</string>
+    <string name="notice_link_copied">পেমেন্ট লিংক কপি হয়েছে।</string>
+    <string name="share_link_subject">%1$s-এর পেমেন্ট লিংক</string>
+    <string name="share_link_text">ইনভয়েস %1$s (%2$s) পরিশোধ করুন: %3$s</string>
+    <string name="notice_manual_recorded">%1$s পরিশোধিত হিসেবে চিহ্নিত হয়েছে।</string>
+
+    <string name="dialog_approve_title">এই ইনভয়েস পরিশোধিত চিহ্নিত করবেন?</string>
+    <string name="dialog_approve_body">%1$s · %2$s, প্রেরক %3$s\n\nআগে ওয়ালেট স্টেটমেন্ট দেখে নিন। পরিশোধিত চিহ্নিত করলে লেজারে এন্ট্রি হবে এবং এই ফোন থেকে তা ফেরানো যাবে না।</string>
+    <string name="dialog_reject_title">এই জমা বাতিল করবেন?</string>
+    <string name="dialog_reject_body">%1$s · %2$s\n\nইনভয়েসটি আবার পেমেন্টের অপেক্ষায় ফিরে যাবে।</string>
+    <string name="dialog_cancel_title">এই ইনভয়েস বাতিল করবেন?</string>
+    <string name="dialog_cancel_body">%1$s · %2$s\n\nগ্রাহক আর এটি পরিশোধ করতে পারবেন না। এটি অডিট লগে সংরক্ষিত হবে।</string>
+    <string name="field_decision_note">নোট (ঐচ্ছিক)</string>
+
+    <string name="setup_title">এই ফোন পেয়ার করুন</string>
+    <string name="setup_body">আপনার AmarPay ড্যাশবোর্ডে Devices (/admin/devices) খুলে পেয়ারিং QR কোড স্ক্যান করুন।</string>
+    <string name="setup_action">পেয়ারিং QR স্ক্যান করুন</string>
+    <string name="qr_scan_title">পেয়ারিং QR স্ক্যান করুন</string>
+    <string name="qr_scan_hint">/admin/devices-এ দেখানো QR কোডের দিকে ক্যামেরা ধরুন। এটি সার্ভার ও ডিভাইস টোকেন পূরণ করবে।</string>
+    <string name="qr_torch_on">টর্চ চালু করুন</string>
+    <string name="qr_torch_off">টর্চ বন্ধ করুন</string>
+    <string name="qr_camera_title">ক্যামেরা অনুমতি প্রয়োজন</string>
+    <string name="qr_camera_body">পেয়ারিং QR কোড স্ক্যান করতে ক্যামেরার অনুমতি দিন। ম্যানুয়াল সেটআপে সার্ভার URL ও টোকেনও দিতে পারেন।</string>
+    <string name="qr_allow_camera">ক্যামেরার অনুমতি দিন</string>
+    <string name="qr_open_settings">অ্যাপ সেটিংস খুলুন</string>
+    <string name="notice_qr_invalid">এই QR কোডটি AmarPay পেয়ারিং কোড নয়।</string>
+    <string name="unauthorized_title">এই ফোনের সংযোগ বাতিল হয়েছে</string>
+    <string name="unauthorized_body">ডিভাইস টোকেন প্রত্যাখ্যাত বা বাতিল হয়েছে। সেটিংসে নতুন টোকেন পেস্ট করুন।</string>
+    <string name="error_refresh_title">রিফ্রেশ করা যায়নি</string>
+    <string name="offline_notice">সর্বশেষ লোড করা তালিকা দেখানো হচ্ছে।</string>
+    <string name="notice_unexpected_response">সার্ভারের অপ্রত্যাশিত উত্তর।</string>
+    <string name="pairing_confirm_title">এই সার্ভারের সাথে সংযুক্ত করবেন?</string>
+    <string name="pairing_confirm_body">সার্ভার: %1$s\n%2$s\n\nশুধুমাত্র আপনার নিয়ন্ত্রণাধীন সার্ভারের সাথে সংযুক্ত হন।</string>
+    <string name="pairing_confirm_code">QR কোডটি একবারই ব্যবহারযোগ্য এবং এটি একটি নতুন ডিভাইস টোকেনে রূপান্তরিত হবে।</string>
+    <string name="pairing_confirm_switch">এটি বর্তমান সার্ভার বদলে দেবে। অফলাইনে সংরক্ষিত তথ্য মুছে যাবে।</string>
+    <string name="pairing_confirm_switch_clear">এটি বর্তমান সার্ভার বদলে দেবে। %1$d টি অপেক্ষমাণ SMS মুছে যাবে, যাতে সেগুলো অন্য সার্ভারে না যায়।</string>
+    <string name="notice_pairing_failed">পেয়ারিং ব্যর্থ হয়েছে। নতুন QR কোড তৈরি করে আবার চেষ্টা করুন।</string>
+    <string name="notice_pairing_applied_queue_cleared">সার্ভার ও টোকেন পেয়ার হয়েছে। নিরাপত্তার জন্য পুরোনো অপেক্ষমাণ SMS মুছে ফেলা হয়েছে।</string>
+    <string name="notice_invoice_cancelled">%1$s বাতিল হয়েছে।</string>
+    <string name="notice_disconnected">এই ফোন বিচ্ছিন্ন হয়েছে এবং স্থানীয় তথ্য মুছে ফেলা হয়েছে।</string>
+    <string name="notice_saved_queue_cleared">সেটিংস সেভ হয়েছে। সার্ভার বা টোকেন বদলানোয় কিউ খালি করা হয়েছে।</string>
+    <string name="confirm_action_title">পেমেন্ট কার্যক্রম নিশ্চিত করুন</string>
+    <string name="confirm_action_body">এগিয়ে যেতে আপনার পরিচয় নিশ্চিত করুন।</string>
+    <string name="loading_invoices">আপনার ইনভয়েস লোড হচ্ছে…</string>
+
+    <!-- Settings -->
+    <string name="settings_intro">সার্ভারে /admin/devices খুলে ডিভাইস QR কোড তৈরি করুন এবং এখানে স্ক্যান করুন। এই ফোন শুধু ওয়ালেট লেনদেনের SMS পাঠায়।</string>
+    <string name="settings_section_connection">সার্ভার</string>
+    <string name="settings_section_language">ভাষা</string>
+    <string name="settings_section_notifications">নোটিফিকেশন</string>
+    <string name="language_bangla">বাংলা</string>
+    <string name="language_english">English</string>
+    <string name="settings_section_permissions">SMS অনুমতি</string>
+    <string name="settings_section_background">ব্যাকগ্রাউন্ড ডেলিভারি</string>
+    <string name="settings_section_queue">আপলোড কিউ</string>
+    <string name="settings_section_help">কীভাবে কাজ করে</string>
+    <string name="field_server">সার্ভার URL</string>
+    <string name="field_server_hint">https://pay.example.com</string>
+    <string name="field_server_https_required">রিলিজ বিল্ডে https:// সার্ভার URL প্রয়োজন।</string>
+    <string name="field_token">ডিভাইস টোকেন</string>
+    <string name="field_token_hint">ড্যাশবোর্ড থেকে টোকেন পেস্ট করুন</string>
+    <string name="field_allowlist">ওয়ালেট প্রেরক আইডি</string>
+    <string name="field_allowlist_hint">bkash, nagad, rocket, upay</string>
+
+    <string name="sms_access_help">অ্যাপটি শুধু নিচের তালিকাভুক্ত প্রেরকদের বার্তা পড়ে। SMS অনুমতি ছাড়া এটি লেনদেনের বার্তা পাঠাতে পারবে না।</string>
+    <string name="allowlist_hint_short">আগত SMS এই ফোনে ফিল্টার করতে ব্যবহৃত হয়। সার্ভার বার্তাটি আবার যাচাই করে।</string>
+    <string name="scan_help">স্ক্যান করলে পুরোনো ওয়ালেট SMS আমদানি হয়, যাতে সেটআপের আগে আসা পেমেন্ট বাদ না পড়ে। এর জন্য ইনবক্স পড়ার অনুমতি দরকার।</string>
+    <string name="battery_unrestricted">ব্যাটারি অপটিমাইজেশন বন্ধ (ব্যাকগ্রাউন্ড SMS-এর জন্য সেরা)।</string>
+    <string name="battery_restricted">ব্যাটারি অপটিমাইজেশন চালু আছে। AmarPay-কে Unrestricted করুন, যাতে Xiaomi/Android SMS আপলোড দেরি না করে।</string>
+    <string name="status_last_upload">শেষ আপলোড: %1$s</string>
+
+    <string name="status_configured">%1$s-এর সাথে সংযুক্ত</string>
+    <string name="status_not_configured">এখনো কনফিগার হয়নি</string>
+    <string name="status_permission_granted">SMS অনুমতি দেওয়া আছে</string>
+    <string name="status_permission_missing">SMS অনুমতি নেই</string>
+    <string name="status_receive_sms_granted">SMS গ্রহণ: অনুমোদিত</string>
+    <string name="status_receive_sms_missing">SMS গ্রহণ: অনুমোদিত নয়</string>
+    <string name="status_read_sms_granted">ইনবক্স SMS পড়া: অনুমোদিত</string>
+    <string name="status_read_sms_missing">ইনবক্স SMS পড়া: অনুমোদিত নয়</string>
+    <string name="status_notifications_granted">নোটিফিকেশন: অনুমোদিত</string>
+    <string name="status_notifications_missing">নোটিফিকেশন: বন্ধ</string>
+    <string name="notifications_help">পেমেন্ট ও আপলোড সতর্কতার জন্য নোটিফিকেশন অনুমতি দরকার। Android আর জিজ্ঞাসা না করলে সিস্টেম সেটিংস খুলুন।</string>
+    <string name="status_queue_empty">আপলোডের জন্য কিছু অপেক্ষা করছে না</string>
+    <string name="queue_oldest">সবচেয়ে পুরোনো অপেক্ষমাণ SMS: %1$s</string>
+    <string name="queue_error">কিউ সংরক্ষণে সমস্যা: %1$s</string>
+    <string name="queue_warning">কিউ সতর্কতা: %1$s</string>
+    <string name="require_confirmation">পেমেন্ট কার্যক্রম নিশ্চিত করুন</string>
+    <string name="require_confirmation_help">অনুমোদন, বাতিল, লিপিবদ্ধ বা ইনভয়েস বাতিল করার আগে ফোনের PIN, প্যাটার্ন, পাসওয়ার্ড বা বায়োমেট্রিক চাইবে।</string>
+    <string name="disconnect_title">এই ফোন বিচ্ছিন্ন করবেন?</string>
+    <string name="disconnect_body">এটি সার্ভার ও ডিভাইস টোকেন মুছে ফেলে, SMS কিউ ও অফলাইন ক্যাশ খালি করে এবং নির্ধারিত আপলোড বাতিল করে। ড্যাশবোর্ড থেকে বাতিল না করা পর্যন্ত সার্ভারে ডিভাইসটি নিবন্ধিত থাকবে।</string>
+    <plurals name="status_queue_count">
+        <item quantity="one">%1$d টি SMS আপলোডের অপেক্ষায়</item>
+        <item quantity="other">%1$d টি SMS আপলোডের অপেক্ষায়</item>
+    </plurals>
+    <string name="status_last_result">শেষ ফলাফল: %1$s</string>
+    <string name="status_never_uploaded">এখনো কোনো আপলোড হয়নি</string>
+
+    <string name="auto_upload">অনলাইনে এলে স্বয়ংক্রিয়ভাবে আপলোড করুন</string>
+    <string name="auto_upload_help">বন্ধ থাকলে SMS কিউতে থাকবে যতক্ষণ না আপনি "এখনই আপলোড করুন" চাপেন।</string>
+
+    <string name="help_text">ওয়ালেট SMS-এর লেনদেন আইডি, পরিমাণ, প্রোদানকারী ও প্রেরক ইনভয়েসের সাথে হুবহু মিললেই পেমেন্ট অনুমোদিত হয়। ইনভয়েস তালিকা থেকে হাত দিয়েও পেমেন্ট অনুমোদন করতে পারেন। এই ফোন বা টোকেন কখনো শেয়ার করবেন না এবং প্রতিদিন ওয়ালেট স্টেটমেন্ট দেখুন।</string>
+
+    <string name="notice_saved">সেটিংস সেভ হয়েছে।</string>
+    <string name="notice_pairing_applied">সার্ভার ও ডিভাইস টোকেন পেয়ার হয়েছে।</string>
+    <string name="notice_pairing_invalid">ক্লিপবোর্ডে বৈধ amarpay://pair লিংক নেই।</string>
+    <string name="notice_approved">%1$s পরিশোধিত চিহ্নিত হয়েছে।</string>
+    <string name="notice_rejected">%1$s আবার পেমেন্টের অপেক্ষায় পাঠানো হয়েছে।</string>
+    <plurals name="notice_scan_done">
+        <item quantity="one">%1$d টি নতুন SMS কিউতে যোগ হয়েছে।</item>
+        <item quantity="other">%1$d টি নতুন SMS কিউতে যোগ হয়েছে।</item>
+    </plurals>
+    <string name="notice_upload_started">আপলোড শুরু হয়েছে।</string>
+    <string name="notice_server_unreachable">সার্ভারে পৌঁছানো যায়নি। URL ও ইন্টারনেট সংযোগ দেখুন।</string>
+    <string name="notice_server_ok">সার্ভারে পৌঁছানো গেছে।</string>
+    <string name="notice_invalid_server">আগে সম্পূর্ণ http:// বা https:// সার্ভার URL ও ডিভাইস টোকেন দিন।</string>
+    <string name="notice_invalid_server_https">বৈধ https:// সার্ভার URL ও ডিভাইস টোকেন দিন।</string>
+    <string name="notice_read_sms_needed">ইনবক্স স্ক্যান করার আগে SMS অনুমতি দিন।</string>
+    <string name="watchdog_queue_stuck">%1$d টি SMS %2$d মিনিট ধরে অপেক্ষা করছে।</string>
+    <string name="watchdog_server_unreachable">ব্যাকগ্রাউন্ড পরীক্ষা সার্ভারে পৌঁছাতে পারেনি।</string>
+
+    <!-- Invoice statuses -->
+    <string name="status_draft">খসড়া</string>
+    <string name="status_sent">পাঠানো হয়েছে</string>
+    <string name="status_awaiting_payment">পেমেন্টের অপেক্ষায়</string>
+    <string name="status_payment_submitted">পেমেন্ট জমা হয়েছে</string>
+    <string name="status_pending_review">পর্যালোচনার অপেক্ষায়</string>
+    <string name="status_paid">পরিশোধিত</string>
+    <string name="status_overdue">মেয়াদোত্তীর্ণ</string>
+    <string name="status_cancelled">বাতিল</string>
+
+    <!-- Relative time -->
+    <string name="time_just_now">এইমাত্র</string>
+    <string name="time_minutes_ago">%1$d মিনিট আগে</string>
+    <string name="time_hours_ago">%1$d ঘণ্টা আগে</string>
+
+    <string name="notification_channel">আপলোড সমস্যা</string>
+    <string name="notification_title">SMS আপলোড ব্যর্থ</string>
+    <string name="notification_channel_payments">পেমেন্ট আপডেট</string>
+    <string name="notification_payment_approved_title">পেমেন্ট যাচাই হয়েছে</string>
+    <string name="notification_payment_review_title">পেমেন্ট পর্যালোচনা প্রয়োজন</string>
+</resources>

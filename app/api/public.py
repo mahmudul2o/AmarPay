@@ -13,8 +13,18 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.models import ApiKey, Device, Invoice
 from app.models.enums import DeviceStatus, InvoiceStatus
-from app.schemas.api import DeviceCreateRequest, InvoiceCreateRequest
-from app.services.invoices import create_device, create_invoice, parse_amount
+from app.schemas.api import (
+    DeviceCreateRequest,
+    InvoiceCreateRequest,
+    PairingExchangeRequest,
+)
+from app.services.invoices import (
+    create_device,
+    create_invoice,
+    create_pairing_code,
+    exchange_pairing_code,
+    parse_amount,
+)
 from app.services.review import record_audit
 
 router = APIRouter(prefix="/api/v1", tags=["public-api"])
@@ -240,16 +250,51 @@ def register_device(
         target_id=device.id,
         detail=f"{device.name} · {device.platform} · {key.name}",
     )
+    code = create_pairing_code(db, device)
     db.commit()
     db.refresh(device)
     pairing_uri = (
         f"amarpay://pair?server={quote(_base_url(), safe='')}"
-        f"&token={quote(token, safe='')}"
+        f"&code={quote(code, safe='')}"
     )
     return {
         "device": _device_payload(device),
         "token": token,
         "pairing_uri": pairing_uri,
+        "pairing_code_expires_in": 600,
+        "message": (
+            "The pairing QR code is single-use and expires in 10 minutes. The token is "
+            "for manual setup and is shown only once."
+        ),
+    }
+
+
+@router.post("/pair")
+def exchange_pairing(
+    payload: PairingExchangeRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Exchange a one-time QR pairing code for a device token."""
+
+    try:
+        device, token = exchange_pairing_code(db, payload.code)
+        record_audit(
+            db,
+            actor=f"device:{device.name}"[:255],
+            action="device.paired",
+            target_type="device",
+            target_id=device.id,
+            detail=device.name,
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    db.refresh(device)
+    return {
+        "device": _device_payload(device),
+        "token": token,
         "message": "Store this token in the companion app. It is shown only once.",
     }
 

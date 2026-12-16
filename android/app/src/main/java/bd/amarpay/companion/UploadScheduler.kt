@@ -5,13 +5,17 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 object UploadScheduler {
     private const val WORK_NAME = "amarpay-sms-upload"
+    private const val WATCHDOG_NAME = "amarpay-watchdog"
+    const val WATCHDOG_INTERVAL_MINUTES = 15L
 
     fun enqueue(context: Context, force: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
@@ -31,5 +35,30 @@ object UploadScheduler {
         }
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork(WORK_NAME, policy, request)
+        ensureWatchdog(context)
+    }
+
+    fun ensureWatchdog(context: Context) {
+        val request = PeriodicWorkRequestBuilder<WatchdogWorker>(
+            WATCHDOG_INTERVAL_MINUTES,
+            TimeUnit.MINUTES,
+        )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .build()
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniquePeriodicWork(
+                WATCHDOG_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request,
+            )
+    }
+
+    fun cancelAll(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WATCHDOG_NAME)
     }
 }

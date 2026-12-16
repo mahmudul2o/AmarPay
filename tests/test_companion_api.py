@@ -469,3 +469,153 @@ def test_phone_create_invoice_validates_amount(client, db, device_token):
     )
 
     assert response.status_code == 422
+
+
+def test_overview_search_matches_number_client_and_description(
+    client, db, device_token, invoice_bundle
+):
+    from app.services.invoices import create_invoice
+
+    invoice, _account = invoice_bundle
+    other = create_invoice(
+        db,
+        client_name="Karim Studio",
+        description="Business cards",
+        amount_poisha=5000,
+    )
+    db.commit()
+
+    by_client = client.get(
+        "/api/v1/app/overview?q=karim", headers=_auth(device_token)
+    ).json()
+    by_desc = client.get(
+        "/api/v1/app/overview?q=CARDS", headers=_auth(device_token)
+    ).json()
+    by_number = client.get(
+        f"/api/v1/app/overview?q={other.invoice_number.lower()}",
+        headers=_auth(device_token),
+    ).json()
+
+    assert [item["invoice_number"] for item in by_client["invoices"]] == [
+        other.invoice_number
+    ]
+    assert [item["invoice_number"] for item in by_desc["invoices"]] == [
+        other.invoice_number
+    ]
+    assert [item["invoice_number"] for item in by_number["invoices"]] == [
+        other.invoice_number
+    ]
+    assert invoice.invoice_number not in {
+        item["invoice_number"] for item in by_client["invoices"]
+    }
+
+
+def test_search_and_filter_have_correct_has_more(
+    client, db, device_token, invoice_bundle
+):
+    from app.services.invoices import create_invoice
+
+    for index in range(3):
+        created = create_invoice(
+            db,
+            client_name=f"Search Client {index}",
+            description="Search page",
+            amount_poisha=1000,
+        )
+        created.status = InvoiceStatus.PAID.value
+    db.commit()
+
+    first = client.get(
+        "/api/v1/app/overview?status=paid&q=search&limit=2",
+        headers=_auth(device_token),
+    ).json()
+    assert len(first["invoices"]) == 2
+    assert first["has_more"] is True
+
+    second = client.get(
+        "/api/v1/app/overview?status=paid&q=search&limit=2"
+        f"&before_id={first['next_before_id']}",
+        headers=_auth(device_token),
+    ).json()
+    assert len(second["invoices"]) == 1
+    assert second["has_more"] is False
+
+
+def test_overview_exposes_payment_window_and_redirect(
+    client, db, device_token, invoice_bundle
+):
+    from datetime import datetime, timezone
+
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    invoice.redirect_url = "https://example.com/done"
+    invoice.payment_expires_at = datetime.now(timezone.utc)
+    db.commit()
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+    item = body["invoices"][0]
+    assert item["redirect_url"] == "https://example.com/done"
+    assert item["payment_expires_at"] is not None
+
+    detail = client.get(
+        f"/api/v1/app/invoices/{invoice.invoice_number}", headers=_auth(device_token)
+    ).json()
+    assert detail["invoice"]["redirect_url"] == "https://example.com/done"
+    assert detail["invoice"]["payment_expires_at"] is not None
+
+
+def test_phone_can_cancel_an_unpaid_invoice(
+    client, db, device_token, invoice_bundle
+):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/cancel",
+        headers=_auth(device_token),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["invoice_status"] == InvoiceStatus.CANCELLED.value
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.CANCELLED.value
+    entry = db.scalar(
+        select(AuditLog).where(AuditLog.action == "invoice.cancelled_from_phone")
+    )
+    assert entry is not None
+    assert entry.actor == "device:Test phone"
+
+
+def test_phone_cannot_cancel_a_paid_invoice(
+    client, db, device_token, invoice_bundle
+):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAID.value
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/cancel",
+        headers=_auth(device_token),
+    )
+
+    assert response.status_code == 409
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.PAID.value
+
+
+def test_phone_invoice_create_rejects_bad_redirect_url(
+    client, db, device_token
+):
+    response = client.post(
+        "/api/v1/app/invoices",
+        headers=_auth(device_token),
+        json={
+            "client_name": "Bad Redirect",
+            "description": "Test",
+            "amount": "100",
+            "redirect_url": "javascript:alert(1)",
+        },
+    )
+
+    assert response.status_code == 422

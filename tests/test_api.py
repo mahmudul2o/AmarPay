@@ -211,7 +211,21 @@ def test_api_registers_and_revokes_a_device(client, db):
     token = body["token"]
     assert token
     assert body["pairing_uri"].startswith("amarpay://pair?")
+    assert "code=" in body["pairing_uri"]
+    assert "token=" not in body["pairing_uri"]
     assert body["device"]["status"] == DeviceStatus.ACTIVE.value
+
+    code = body["pairing_uri"].split("code=", 1)[1]
+    paired = client.post("/api/v1/pair", json={"code": code})
+    assert paired.status_code == 200
+    exchange_token = paired.json()["token"]
+    assert exchange_token != token
+    # The code is single-use and the exchanged token works.
+    assert client.post("/api/v1/pair", json={"code": code}).status_code == 400
+    assert client.get(
+        "/api/v1/app/overview",
+        headers={"Authorization": f"Bearer {exchange_token}"},
+    ).status_code == 200
 
     listed = client.get("/api/v1/devices", headers=_auth(raw))
     assert listed.status_code == 200

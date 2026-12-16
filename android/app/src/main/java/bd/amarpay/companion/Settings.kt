@@ -8,12 +8,17 @@ import java.net.URLDecoder
 
 data class PairingConfig(
     val serverUrl: String,
-    val deviceToken: String,
-)
+    val deviceToken: String = "",
+    val pairingCode: String? = null,
+) {
+    val usesOneTimeCode: Boolean
+        get() = !pairingCode.isNullOrBlank()
+}
 
 /**
  * Parses deep-link or clipboard pairing URIs of the form:
- * `amarpay://pair?server=https%3A%2F%2Fpay.example.com&token=...`
+ * `amarpay://pair?server=https%3A%2F%2Fpay.example.com&code=...`
+ * Legacy links with `token=...` remain supported for manual troubleshooting.
  */
 object PairingLink {
     fun parse(raw: String?): PairingConfig? {
@@ -27,8 +32,13 @@ object PairingLink {
         val params = parseQuery(uri.rawQuery)
         val server = (params["server"] ?: params["url"]).orEmpty().trim().trimEnd('/')
         val token = params["token"].orEmpty().trim()
-        if (server.isEmpty() || token.isEmpty()) return null
-        return PairingConfig(serverUrl = server, deviceToken = token)
+        val code = params["code"].orEmpty().trim()
+        if (server.isEmpty() || (token.isEmpty() && code.isEmpty())) return null
+        return PairingConfig(
+            serverUrl = server,
+            deviceToken = token,
+            pairingCode = code.ifBlank { null },
+        )
     }
 
     private fun parseQuery(rawQuery: String?): Map<String, String> {
@@ -56,12 +66,17 @@ data class AppSettings(
     val deviceToken: String = "",
     val allowlist: String = DEFAULT_ALLOWLIST,
     val autoUpload: Boolean = true,
+    val requireConfirmation: Boolean = true,
 ) {
     val normalizedServerUrl: String
         get() = serverUrl.trim().trimEnd('/')
 
     private val hasServer: Boolean
-        get() = isServerUrlAllowed(normalizedServerUrl, allowCleartext = BuildConfig.DEBUG)
+        get() = isValidServerUrl(
+            normalizedServerUrl,
+            allowCleartext = BuildConfig.DEBUG,
+            allowedHost = BuildConfig.ALLOWED_SERVER_HOST,
+        )
 
     val isConfigured: Boolean
         get() = hasServer && deviceToken.isNotBlank()
@@ -74,11 +89,26 @@ data class AppSettings(
     companion object {
         const val DEFAULT_ALLOWLIST = "bkash, nagad, rocket, upay"
 
-        fun isServerUrlAllowed(url: String, allowCleartext: Boolean): Boolean {
+        fun isValidServerUrl(
+            url: String,
+            allowCleartext: Boolean,
+            allowedHost: String = "",
+        ): Boolean {
             val cleaned = url.trim().trimEnd('/')
-            return cleaned.startsWith("https://") ||
-                (allowCleartext && cleaned.startsWith("http://"))
+            if (cleaned.isEmpty()) return false
+            val uri = runCatching { URI(cleaned) }.getOrNull() ?: return false
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            val host = uri.host?.lowercase().orEmpty()
+            if (host.isEmpty()) return false
+            if (scheme != "https" && !(allowCleartext && scheme == "http")) return false
+            if (uri.userInfo != null || uri.query != null || uri.fragment != null) return false
+            val requiredHost = allowedHost.trim().lowercase()
+            if (requiredHost.isNotEmpty() && host != requiredHost) return false
+            return true
         }
+
+        fun isServerUrlAllowed(url: String, allowCleartext: Boolean): Boolean =
+            isValidServerUrl(url, allowCleartext)
     }
 }
 
@@ -93,6 +123,7 @@ class SettingsStore(context: Context) {
             deviceToken = token,
             allowlist = prefs.getString(KEY_ALLOWLIST, AppSettings.DEFAULT_ALLOWLIST).orEmpty(),
             autoUpload = prefs.getBoolean(KEY_AUTO_UPLOAD, true),
+            requireConfirmation = prefs.getBoolean(KEY_REQUIRE_CONFIRMATION, true),
         )
     }
 
@@ -105,6 +136,17 @@ class SettingsStore(context: Context) {
             remove(KEY_TOKEN)
             putString(KEY_ALLOWLIST, settings.allowlist.trim())
             putBoolean(KEY_AUTO_UPLOAD, settings.autoUpload)
+            putBoolean(KEY_REQUIRE_CONFIRMATION, settings.requireConfirmation)
+        }
+    }
+
+    fun clearConnection() {
+        prefs.edit {
+            putString(KEY_SERVER, "")
+            putString(KEY_TOKEN_ENC, "")
+            remove(KEY_TOKEN)
+            remove(KEY_LAST_RESULT)
+            remove(KEY_LAST_UPLOAD)
         }
     }
 
@@ -143,6 +185,7 @@ class SettingsStore(context: Context) {
         const val KEY_TOKEN_ENC = "device_token_enc"
         const val KEY_ALLOWLIST = "sender_allowlist"
         const val KEY_AUTO_UPLOAD = "auto_upload"
+        const val KEY_REQUIRE_CONFIRMATION = "require_confirmation"
         const val KEY_LAST_RESULT = "last_result"
         const val KEY_LAST_UPLOAD = "last_upload_at"
     }

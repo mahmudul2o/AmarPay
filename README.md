@@ -79,7 +79,7 @@ AmarPay can live on its own domain and serve your main website:
 - Create a scoped key at `/admin/api-keys/new`. It is shown once.
 - The website calls `POST /api/v1/invoices` from its server and shows the returned `pay_url`.
 - It polls `GET /api/v1/invoices/{external_id}` until the status is `paid`.
-- It provisions phones with `POST /api/v1/devices`, which returns a device token plus an `amarpay://pair` QR payload for the app.
+- It provisions phones with `POST /api/v1/devices`, which returns a one-time `amarpay://pair` QR payload (and the token once for manual setup). The app exchanges the code for its own device token via `POST /api/v1/pair`.
 
 The phone never receives the API key. Its device token can upload SMS, read the
 owner's invoices, and record an approve or reject decision. See
@@ -91,14 +91,19 @@ Implemented in [`android/`](android/):
 
 - Kotlin + Jetpack Compose UI. The home screen shows outstanding totals, today's collected amount, review cards with SMS verification evidence, unmatched wallet SMS alerts, and filterable/paginated invoices with detail and manual offline payment support; connection, SMS access, and the upload queue live behind the gear icon.
 - Approve or reject a queued payment from the phone, with a confirmation step and an audited `device:<name>` actor.
-- QR pairing: `/admin/devices` renders a scannable code, and the app can scan it, paste the pairing link, or open an `amarpay://pair` deep link. Manual server URL + device token entry is still available under **Manual setup**.
-- Runtime SMS permission flow for Android 11+ (`minSdk 30`).
+- QR pairing: `/admin/devices` renders a single-use code that expires in 10 minutes. The app can scan it, paste the pairing link, or open an `amarpay://pair` deep link, and always asks for confirmation showing the server host before connecting. Re-pairing issues a new code without invalidating the current phone until the new code is exchanged. Manual server URL + device token entry is still available under **Manual setup**.
+- Optional phone PIN/pattern/password/biometric confirmation before approving, rejecting, recording, or cancelling a payment.
+- Server-backed 15-minute payment windows: the app shows remaining time, can cancel an unpaid invoice, and displays the customer redirect target. Submitted payments are never auto-cancelled.
+- Payment/review notifications open the relevant invoice directly; pull-to-refresh, last-loaded timestamps, and an encrypted offline cache keep the dashboard usable on poor connections.
+- Periodic WorkManager watchdog retries stuck uploads, warns when the queue is delayed, and checks server reachability after reboot/background kills.
+- Bangla (default) and English UI with an in-app language switch.
+- Runtime SMS and notification permission flows for Android 11+ (`minSdk 30`), with separate onboarding cards and app-specific battery optimization shortcut.
 - Allowlisted sender filtering on the phone (`bkash, nagad, rocket, upay` by default, editable).
-- Durable on-device queue; unrelated SMS is never queued or uploaded.
-- WorkManager upload with network constraint and exponential retry.
+- Durable encrypted on-device queue with atomic backup/recovery, eviction warnings, oldest-item age, and binding to the paired server so a re-pair cannot upload old SMS to another server. Unrelated SMS is never queued or uploaded.
+- Server-side invoice search and status filters with correct pagination; WorkManager upload with network constraint and exponential retry.
 - Device-token authentication against `POST /api/v1/sms/events`.
 - Optional inbox backfill for payments received before setup.
-- Auto-upload pause switch and a "Test connection" action.
+- Auto-upload pause switch, disconnect/reset action, and a "Test connection" action.
 
 The phone forwards the raw message; the backend parses it and makes the automatic decision.
 The app can also approve a payment by hand, but only through the server API and only
@@ -110,7 +115,7 @@ after a confirmation dialog, so every decision is recorded in the audit log.
 - MySQL 8/9 schema migrated, admin login tested over HTTP, and the live server runs on `http://127.0.0.1:8000` from `.env` credentials.
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
 - Admin UI smoke test: login, dashboard, invoice creation, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
-- Android unit tests (13) and `lintDebug` pass; the debug APK builds.
+- Android JVM unit tests, `assembleDebug`, and `lintDebug` pass in CI and locally; the debug APK builds.
 - Emulator end-to-end test on Android 37: a simulated `bKash` SMS was queued by the app, uploaded over `adb reverse`, matched by the backend, and the invoice was auto-approved.
 - Physical Xiaomi/Android 14 phone has the app installed with a server URL, a registered device token, SMS permission, and auto-upload enabled; `adb reverse` forwards it to the local server.
 
@@ -124,7 +129,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Full setup, including `adb reverse` for a USB-connected phone, is in [docs/SETUP.md](docs/SETUP.md).
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Full setup, including `adb reverse` for a USB-connected phone and release signing, is in [docs/SETUP.md](docs/SETUP.md).
 
 ## Current limitations
 
@@ -132,7 +137,7 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 - Email alerts are best-effort and are not retried if delivery fails.
 - Real SMS fixtures exist for bKash (received/fee/balance wording) and Nagad (labelled Amount/Sender/Ref/TxnID format); Rocket and Upay samples are still needed.
 - The app allows cleartext HTTP for local testing over `adb reverse`. Use HTTPS before forwarding real SMS away from this machine.
-- The device token is encrypted with an Android Keystore key, but the phone itself is still the weakest link: anyone who unlocks it can approve payments.
+- The device token, queue, and offline cache are encrypted with an Android Keystore key, and sensitive actions can require the device lock credential, but the phone itself is still the weakest link. Keep it dedicated and screen-locked.
 - SMS approval is a signal, not proof. Keep daily wallet reconciliation.
 
 ## Local development

@@ -17,6 +17,7 @@ from app.services.invoices import (
     add_payment_account,
     create_device,
     create_invoice,
+    create_pairing_code,
     get_active_accounts,
     mark_overdue_invoices,
     parse_amount,
@@ -98,15 +99,16 @@ def cmd_create_device(args: argparse.Namespace) -> None:
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         device, token = create_device(db, name=args.name, platform=args.platform)
+        code = create_pairing_code(db, device)
         db.commit()
         print(f"Device created: {device.name} (id={device.id})")
-        print("Store this token in the Android app. It will not be shown again:")
+        print("Manual setup token (shown once; prefer the single-use QR code below):")
         print(token)
         pairing_uri = (
             f"amarpay://pair?server={quote(settings.base_url.rstrip('/'), safe='')}"
-            f"&token={quote(token, safe='')}"
+            f"&code={quote(code, safe='')}"
         )
-        print("Pairing link:")
+        print("Pairing link (single-use, expires in 10 minutes):")
         print(pairing_uri)
         print()
         print(qr_terminal(pairing_uri))

@@ -9,10 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import generate_device_token, hash_token
-from app.models import Device, Invoice, PaymentAccount, PaymentSubmission
+from app.models import Device, DevicePairingCode, Invoice, PaymentAccount, PaymentSubmission
 from app.models.enums import DeviceStatus, InvoiceStatus
 
 PAYMENT_WINDOW = timedelta(minutes=15)
+PAIRING_CODE_TTL = timedelta(minutes=10)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -199,6 +200,63 @@ def create_device(db: Session, *, name: str, platform: str = "android") -> tuple
         status=DeviceStatus.ACTIVE.value,
     )
     db.add(device)
+    db.flush()
+    return device, token
+
+
+def create_pairing_code(
+    db: Session, device: Device, *, now: datetime | None = None
+) -> str:
+    """Issue a one-time pairing code that expires in ten minutes."""
+
+    if device.status != DeviceStatus.ACTIVE.value:
+        raise ValueError("Only an active phone can be paired.")
+    current = now or datetime.now(timezone.utc)
+    # Issuing a fresh QR code invalidates any older unused code for this phone.
+    previous = db.scalars(
+        select(DevicePairingCode).where(
+            DevicePairingCode.device_id == device.id,
+            DevicePairingCode.used_at.is_(None),
+        )
+    )
+    for record in previous:
+        record.used_at = current
+    code = secrets.token_urlsafe(24)
+    db.add(
+        DevicePairingCode(
+            device_id=device.id,
+            code_hash=hash_token(code),
+            expires_at=current + PAIRING_CODE_TTL,
+            created_at=current,
+        )
+    )
+    db.flush()
+    return code
+
+
+def exchange_pairing_code(
+    db: Session, code: str, *, now: datetime | None = None
+) -> tuple[Device, str]:
+    """Trade a valid unused pairing code for a fresh device token."""
+
+    raw = (code or "").strip()
+    if not raw:
+        raise ValueError("Pairing code is invalid or expired.")
+    current = now or datetime.now(timezone.utc)
+    record = db.scalar(
+        select(DevicePairingCode)
+        .where(DevicePairingCode.code_hash == hash_token(raw))
+        .with_for_update()
+    )
+    if record is None or record.used_at is not None:
+        raise ValueError("Pairing code is invalid or expired.")
+    if _as_utc(record.expires_at) <= current:
+        raise ValueError("Pairing code is invalid or expired.")
+    device = db.get(Device, record.device_id)
+    if device is None or device.status != DeviceStatus.ACTIVE.value:
+        raise ValueError("Pairing code is invalid or expired.")
+    token = rotate_device_token(db, device)
+    record.used_at = current
     db.flush()
     return device, token
 

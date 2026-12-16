@@ -162,7 +162,7 @@ All amounts are integer **poisha** (`BIGINT`), currency `BDT`. Never floating po
 - `admin_users` — email, password hash, MFA secret, active flag.
 - `admin_sessions` — hashed session token, CSRF token, expiry, IP/user agent, revoked flag.
 - `devices` — device name, platform, public device ID, token hash, status, last seen, registered by.
-- `device_registration_codes` — one-time, expiring codes for pairing the Android app (future hardening; the current QR carries the device token directly and is shown once).
+- `device_pairing_codes` — one-time, 10-minute codes for pairing the Android app; the QR carries a code that is exchanged for the device token, which is never embedded in the QR.
 - `clients` — optional reusable client details (planned).
 - `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes.
 - `payment_accounts` — wallet provider, label, account number, account holder, account type, instructions, optional QR image, active flag, sort order.

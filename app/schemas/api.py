@@ -36,3 +36,7 @@ class InvoiceCreateRequest(BaseModel):
 class DeviceCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     platform: str = Field(default="android", max_length=40)
+
+
+class PairingExchangeRequest(BaseModel):
+    code: str = Field(min_length=8, max_length=200)

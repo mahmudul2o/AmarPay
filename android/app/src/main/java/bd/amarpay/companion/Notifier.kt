@@ -8,12 +8,16 @@ import android.content.Context
 import android.content.Intent
 
 class Notifier(private val context: Context) {
+    private val localized: Context
+        get() = AppLocale.wrap(context)
+
     fun uploadFailed(message: String) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val strings = localized
         ensureChannel(
             manager = manager,
             id = CHANNEL_PROBLEMS,
-            name = context.getString(R.string.notification_channel),
+            name = strings.getString(R.string.notification_channel),
             importance = NotificationManager.IMPORTANCE_DEFAULT,
         )
         post(
@@ -21,37 +25,40 @@ class Notifier(private val context: Context) {
             channelId = CHANNEL_PROBLEMS,
             notificationId = NOTIFICATION_PROBLEM_ID,
             icon = android.R.drawable.stat_notify_error,
-            title = context.getString(R.string.notification_title),
+            title = strings.getString(R.string.notification_title),
             text = message,
         )
     }
 
     fun paymentApproved(invoiceNumber: String, amountPoisha: Long?, transactionId: String?) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val strings = localized
         ensureChannel(
             manager = manager,
             id = CHANNEL_PAYMENTS,
-            name = context.getString(R.string.notification_channel_payments),
+            name = strings.getString(R.string.notification_channel_payments),
             importance = NotificationManager.IMPORTANCE_HIGH,
         )
-        val amountText = amountPoisha?.let { "৳ ${"%.2f".format(it / 100.0)}" }
+        val amountText = amountPoisha?.let(::moneyFromPoisha)
         val detail = listOfNotNull(invoiceNumber, amountText, transactionId).joinToString(" · ")
         post(
             manager = manager,
             channelId = CHANNEL_PAYMENTS,
             notificationId = invoiceNumber.hashCode(),
             icon = android.R.drawable.stat_sys_download_done,
-            title = context.getString(R.string.notification_payment_approved_title),
+            title = strings.getString(R.string.notification_payment_approved_title),
             text = detail,
+            invoiceNumber = invoiceNumber,
         )
     }
 
     fun reviewNeeded(invoiceNumber: String, transactionId: String?) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val strings = localized
         ensureChannel(
             manager = manager,
             id = CHANNEL_PAYMENTS,
-            name = context.getString(R.string.notification_channel_payments),
+            name = strings.getString(R.string.notification_channel_payments),
             importance = NotificationManager.IMPORTANCE_HIGH,
         )
         val detail = listOfNotNull(invoiceNumber, transactionId).joinToString(" · ")
@@ -60,9 +67,14 @@ class Notifier(private val context: Context) {
             channelId = CHANNEL_PAYMENTS,
             notificationId = invoiceNumber.hashCode(),
             icon = android.R.drawable.stat_notify_more,
-            title = context.getString(R.string.notification_payment_review_title),
+            title = strings.getString(R.string.notification_payment_review_title),
             text = detail,
+            invoiceNumber = invoiceNumber,
         )
+    }
+
+    fun clearAll() {
+        context.getSystemService(NotificationManager::class.java)?.cancelAll()
     }
 
     private fun post(
@@ -72,13 +84,18 @@ class Notifier(private val context: Context) {
         icon: Int,
         title: String,
         text: String,
+        invoiceNumber: String? = null,
     ) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!invoiceNumber.isNullOrBlank()) {
+                putExtra(MainActivity.EXTRA_INVOICE_NUMBER, invoiceNumber)
+            }
+        }
         val openApp = PendingIntent.getActivity(
             context,
             notificationId,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = Notification.Builder(context, channelId)

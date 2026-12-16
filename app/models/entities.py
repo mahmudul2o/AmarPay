@@ -141,6 +141,26 @@ class Device(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     sms_events: Mapped[list[SmsEvent]] = relationship(back_populates="device")
+    pairing_codes: Mapped[list[DevicePairingCode]] = relationship(
+        back_populates="device", cascade="all, delete-orphan"
+    )
+
+
+class DevicePairingCode(Base):
+    """Short-lived, one-time code exchanged for a device token by the app."""
+
+    __tablename__ = "device_pairing_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    device: Mapped[Device] = relationship(back_populates="pairing_codes")
 
 
 class SmsEvent(Base):

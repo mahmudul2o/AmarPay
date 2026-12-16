@@ -14,6 +14,8 @@ data class InvoiceSummary(
     val dueDate: String?,
     val updatedAt: String?,
     val payUrl: String,
+    val paymentExpiresAt: String? = null,
+    val redirectUrl: String? = null,
 )
 
 data class SmsEventItem(
@@ -37,6 +39,10 @@ data class ReviewEvidence(
     val smsCount: Int,
     val amountDifferenceBdt: String?,
     val senderMatches: Boolean?,
+    val balanceMismatch: Boolean = false,
+    val balanceReason: String? = null,
+    val currentBalanceBdt: String? = null,
+    val targetBalanceBdt: String? = null,
 )
 
 data class ReviewItem(
@@ -112,6 +118,9 @@ data class InvoiceDetail(
     val submissions: List<SubmissionItem>,
     val manualPayments: List<ManualPaymentItem>,
     val smsEvents: List<SmsEventItem>,
+    val notes: String? = null,
+    val paymentExpiresAt: String? = null,
+    val redirectUrl: String? = null,
 )
 
 sealed interface ApiResult<out T> {
@@ -132,23 +141,37 @@ class CompanionApi(private val settings: AppSettings) {
         status: String? = null,
         limit: Int = 50,
         beforeId: Long? = null,
-    ): ApiResult<Overview> {
+        search: String? = null,
+    ): ApiResult<Overview> = rawOverview(status, limit, beforeId, search).mapBody { body ->
+        parseOverview(JSONObject(body))
+    }
+
+    fun rawOverview(
+        status: String? = null,
+        limit: Int = 50,
+        beforeId: Long? = null,
+        search: String? = null,
+    ): ApiResult<String> {
         val params = buildList {
             if (!status.isNullOrBlank() && status != "all") {
                 add("status=${encodeParam(status)}")
+            }
+            if (!search.isNullOrBlank()) {
+                add("q=${encodeParam(search.trim())}")
             }
             add("limit=$limit")
             if (beforeId != null) {
                 add("before_id=$beforeId")
             }
         }.joinToString("&")
-        return request("/api/v1/app/overview?$params", "GET") { body ->
-            parseOverview(JSONObject(body))
-        }
+        return fetchRaw("/api/v1/app/overview?$params", "GET")
     }
 
+    fun rawInvoiceDetail(invoiceNumber: String): ApiResult<String> =
+        fetchRaw("/api/v1/app/invoices/${encodePathSegment(invoiceNumber)}", "GET")
+
     fun invoiceDetail(invoiceNumber: String): ApiResult<InvoiceDetail> =
-        request("/api/v1/app/invoices/${encodePathSegment(invoiceNumber)}", "GET") { body ->
+        rawInvoiceDetail(invoiceNumber).mapBody { body ->
             parseInvoiceDetail(JSONObject(body))
         }
 
@@ -158,6 +181,9 @@ class CompanionApi(private val settings: AppSettings) {
         amount: String,
         clientPhone: String?,
         clientEmail: String?,
+        dueDate: String? = null,
+        redirectUrl: String? = null,
+        notes: String? = null,
     ): ApiResult<InvoiceSummary> {
         val payload = JSONObject().apply {
             put("client_name", clientName.trim())
@@ -169,11 +195,26 @@ class CompanionApi(private val settings: AppSettings) {
             if (!clientEmail.isNullOrBlank()) {
                 put("client_email", clientEmail.trim())
             }
+            if (!dueDate.isNullOrBlank()) {
+                put("due_date", dueDate.trim())
+            }
+            if (!redirectUrl.isNullOrBlank()) {
+                put("redirect_url", redirectUrl.trim())
+            }
+            if (!notes.isNullOrBlank()) {
+                put("notes", notes.trim())
+            }
         }
         return request("/api/v1/app/invoices", "POST", payload = payload) { body ->
             parseInvoice(JSONObject(body))
         }
     }
+
+    fun cancelInvoice(invoiceNumber: String): ApiResult<Unit> =
+        request(
+            "/api/v1/app/invoices/${encodePathSegment(invoiceNumber)}/cancel",
+            "POST",
+        ) { }
 
     fun decide(submissionId: Long, approve: Boolean, note: String?): ApiResult<Unit> {
         val action = if (approve) "approve" else "reject"
@@ -215,7 +256,13 @@ class CompanionApi(private val settings: AppSettings) {
         method: String,
         payload: JSONObject? = null,
         parse: (String) -> T,
-    ): ApiResult<T> {
+    ): ApiResult<T> = fetchRaw(path, method, payload).mapBody(parse)
+
+    private fun fetchRaw(
+        path: String,
+        method: String,
+        payload: JSONObject? = null,
+    ): ApiResult<String> {
         val connection = openRequest(settings, path, method)
         return try {
             if (payload != null) {
@@ -228,7 +275,7 @@ class CompanionApi(private val settings: AppSettings) {
             val code = connection.responseCode
             val body = connection.readBodyText()
             when {
-                code in 200..299 -> ApiResult.Ok(parse(body))
+                code in 200..299 -> ApiResult.Ok(body)
                 code == 401 || code == 403 -> ApiResult.Failure(
                     detail(body).ifBlank { "This phone is not authorised any more." },
                     unauthorized = true,
@@ -242,6 +289,12 @@ class CompanionApi(private val settings: AppSettings) {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun <T> ApiResult<String>.mapBody(parse: (String) -> T): ApiResult<T> = when (this) {
+        is ApiResult.Ok -> runCatching { ApiResult.Ok(parse(value)) }
+            .getOrElse { ApiResult.Failure("Unexpected server response") }
+        is ApiResult.Failure -> this
     }
 
     private fun detail(body: String): String {
@@ -294,6 +347,9 @@ class CompanionApi(private val settings: AppSettings) {
                 submissions = inv.optJSONArray("submissions").mapObjects(::parseSubmission),
                 manualPayments = inv.optJSONArray("manual_payments").mapObjects(::parseManualPayment),
                 smsEvents = json.optJSONArray("sms_events").mapObjects(::parseEvent),
+                notes = inv.text("notes"),
+                paymentExpiresAt = inv.text("payment_expires_at"),
+                redirectUrl = inv.text("redirect_url"),
             )
         }
 
@@ -311,6 +367,10 @@ class CompanionApi(private val settings: AppSettings) {
                     smsCount = it.optInt("sms_count", 0),
                     amountDifferenceBdt = it.text("amount_difference_bdt"),
                     senderMatches = senderMatches,
+                    balanceMismatch = it.optBoolean("balance_mismatch", false),
+                    balanceReason = it.text("balance_reason"),
+                    currentBalanceBdt = it.text("current_balance_bdt"),
+                    targetBalanceBdt = it.text("target_balance_bdt"),
                 )
             }
             return ReviewItem(
@@ -370,6 +430,8 @@ class CompanionApi(private val settings: AppSettings) {
             dueDate = item.text("due_date"),
             updatedAt = item.text("updated_at"),
             payUrl = item.text("pay_url").orEmpty(),
+            paymentExpiresAt = item.text("payment_expires_at"),
+            redirectUrl = item.text("redirect_url"),
         )
 
         private fun encodeParam(value: String): String =

@@ -83,6 +83,9 @@ def _invoice_item(invoice: Invoice) -> dict:
         "amount_poisha": invoice.amount_poisha,
         "amount_bdt": f"{invoice.amount_poisha / 100:.2f}",
         "due_date": invoice.due_date.isoformat() if invoice.due_date else None,
+        "notes": invoice.notes,
+        "redirect_url": invoice.redirect_url,
+        "payment_expires_at": _iso(invoice.payment_expires_at),
         "updated_at": _iso(invoice.updated_at),
         "pay_url": f"{_base_url()}/i/{invoice.public_token}",
     }
@@ -263,9 +266,23 @@ def _summary(db: Session) -> dict:
     }
 
 
+def _invoice_search_filter(query: str | None):
+    cleaned = (query or "").strip().lower()
+    if not cleaned:
+        return None
+    escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
+    return or_(
+        func.lower(Invoice.invoice_number).like(pattern, escape="\\"),
+        func.lower(Invoice.client_name).like(pattern, escape="\\"),
+        func.lower(Invoice.description).like(pattern, escape="\\"),
+    )
+
+
 @router.get("/overview")
 def overview(
     status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=200),
     before_id: int | None = Query(default=None, ge=1),
     device: Device = Depends(require_device),
@@ -293,20 +310,27 @@ def overview(
         )
     )
 
-    invoice_query = select(Invoice).order_by(Invoice.id.desc()).limit(limit)
     statuses = _invoice_filter(status)
+    search_filter = _invoice_search_filter(q)
+    filters = []
     if statuses is not None:
-        invoice_query = invoice_query.where(Invoice.status.in_(statuses))
+        filters.append(Invoice.status.in_(statuses))
+    if search_filter is not None:
+        filters.append(search_filter)
+
+    invoice_query = select(Invoice).order_by(Invoice.id.desc())
+    for clause in filters:
+        invoice_query = invoice_query.where(clause)
     if before_id is not None:
         invoice_query = invoice_query.where(Invoice.id < before_id)
-    invoices = list(db.scalars(invoice_query))
+    invoices = list(db.scalars(invoice_query.limit(limit)))
     more = False
     if len(invoices) == limit:
-        more = (db.scalar(
-            select(func.count())
-            .select_from(Invoice)
-            .where(Invoice.id < invoices[-1].id)
-        ) or 0) > 0
+        count_query = select(func.count()).select_from(Invoice)
+        for clause in filters:
+            count_query = count_query.where(clause)
+        count_query = count_query.where(Invoice.id < invoices[-1].id)
+        more = (db.scalar(count_query) or 0) > 0
 
     unmatched = _unmatched_events(db, 10)
 
@@ -400,6 +424,38 @@ def invoice_detail(
     }
 
 
+@router.post("/invoices/{invoice_number}/cancel")
+def cancel_invoice_from_phone(
+    invoice_number: str,
+    device: Device = Depends(require_device),
+    db: Session = Depends(get_db),
+) -> dict:
+    invoice = db.scalar(select(Invoice).where(Invoice.invoice_number == invoice_number))
+    if invoice is None:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+    if invoice.status == InvoiceStatus.PAID.value:
+        raise HTTPException(status_code=409, detail="A paid invoice cannot be cancelled.")
+
+    if invoice.status != InvoiceStatus.CANCELLED.value:
+        invoice.status = InvoiceStatus.CANCELLED.value
+        actor = f"device:{device.name}"[:255]
+        record_audit(
+            db,
+            actor=actor,
+            action="invoice.cancelled_from_phone",
+            target_type="invoice",
+            target_id=invoice.id,
+            detail=invoice.invoice_number,
+        )
+        db.commit()
+        db.refresh(invoice)
+
+    return {
+        "invoice_number": invoice.invoice_number,
+        "invoice_status": invoice.status,
+    }
+
+
 @router.post("/invoices/{invoice_number}/manual-payment")
 def record_manual_payment_from_phone(
     invoice_number: str,
@@ -459,16 +515,21 @@ def create_invoice_from_phone(
         assert payload.amount_poisha is not None
         amount_poisha = payload.amount_poisha
 
-    invoice = create_invoice(
-        db,
-        client_name=payload.client_name,
-        description=payload.description,
-        amount_poisha=amount_poisha,
-        client_email=payload.client_email.strip() if payload.client_email else None,
-        client_phone=payload.client_phone.strip() if payload.client_phone else None,
-        due_date=payload.due_date,
-        notes=payload.notes.strip() if payload.notes else None,
-    )
+    try:
+        invoice = create_invoice(
+            db,
+            client_name=payload.client_name,
+            description=payload.description,
+            amount_poisha=amount_poisha,
+            client_email=payload.client_email.strip() if payload.client_email else None,
+            client_phone=payload.client_phone.strip() if payload.client_phone else None,
+            due_date=payload.due_date,
+            notes=payload.notes.strip() if payload.notes else None,
+            redirect_url=payload.redirect_url,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
     actor = f"device:{device.name}"[:255]
     record_audit(

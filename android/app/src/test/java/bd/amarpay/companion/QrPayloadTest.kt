@@ -15,7 +15,7 @@ class QrPayloadTest {
     @Test
     fun pairingUriSurvivesARealQrRoundTrip() {
         val payload =
-            "amarpay://pair?server=http%3A%2F%2F127.0.0.1%3A8000&token=TESTTOKEN1234567890"
+            "amarpay://pair?server=http%3A%2F%2F127.0.0.1%3A8000&code=SINGLEUSE_CODE_1234567890"
         val size = 480
         val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, size, size)
         val pixels = IntArray(size * size) { index ->
@@ -31,9 +31,9 @@ class QrPayloadTest {
         )
 
         assertEquals(payload, decoded.text)
-        assertEquals(
-            "http://127.0.0.1:8000",
-            PairingLink.parse(decoded.text)?.serverUrl,
-        )
+        val parsed = PairingLink.parse(decoded.text)
+        assertEquals("http://127.0.0.1:8000", parsed?.serverUrl)
+        assertEquals("SINGLEUSE_CODE_1234567890", parsed?.pairingCode)
+        assertEquals(true, parsed?.usesOneTimeCode)
     }
 }

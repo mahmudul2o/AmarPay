@@ -8,6 +8,7 @@ from app.models import (
     AdminUser,
     AuditLog,
     Device,
+    DevicePairingCode,
     Invoice,
     LedgerEntry,
     PaymentAccount,
@@ -595,6 +596,8 @@ def test_admin_can_create_device_qr_and_revoke(client, db):
     assert "<svg" in created.text
     assert 'viewBox="' in created.text
     assert "amarpay://pair?server=https%3A%2F%2Fpay.example.com" in created.text
+    assert "code=" in created.text
+    assert "token=" not in created.text
 
     device = db.scalar(select(Device))
     assert device is not None
@@ -627,10 +630,15 @@ def test_admin_device_rejects_invalid_server_url(client, db):
     assert db.scalar(select(Device)) is None
 
 
-def _pairing_token(html: str) -> str:
-    match = re.search(r"token=([A-Za-z0-9_\-]+)", html)
+def _pairing_code(html: str) -> str:
+    assert "token=" not in html
+    match = re.search(r"code=([A-Za-z0-9_\-]+)", html)
     assert match is not None
     return match.group(1)
+
+
+def _exchange_code(client, code: str):
+    return client.post("/api/v1/pair", json={"code": code})
 
 
 def test_admin_can_rotate_a_device_pairing(client, db):
@@ -645,12 +653,17 @@ def test_admin_can_rotate_a_device_pairing(client, db):
             "csrf_token": _csrf(client),
         },
     )
-    old_token = _pairing_token(created.text)
+    first_code = _pairing_code(created.text)
+    exchanged = _exchange_code(client, first_code)
+    assert exchanged.status_code == 200
+    old_token = exchanged.json()["token"]
+    # Pairing codes are one-time.
+    assert _exchange_code(client, first_code).status_code == 400
     device = db.scalar(select(Device))
 
     form = client.get(f"/admin/devices/{device.id}/pair")
     assert form.status_code == 200
-    assert "stops working immediately" in form.text
+    assert "current phone keeps working until" in form.text
 
     rotated = client.post(
         f"/admin/devices/{device.id}/pair",
@@ -658,7 +671,19 @@ def test_admin_can_rotate_a_device_pairing(client, db):
     )
     assert rotated.status_code == 200
     assert "<svg" in rotated.text
-    new_token = _pairing_token(rotated.text)
+    second_code = _pairing_code(rotated.text)
+    assert second_code != first_code
+
+    # The old token keeps working until the new code is actually scanned.
+    still_valid = client.get(
+        "/api/v1/app/overview",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    assert still_valid.status_code == 200
+
+    new_exchange = _exchange_code(client, second_code)
+    assert new_exchange.status_code == 200
+    new_token = new_exchange.json()["token"]
     assert new_token != old_token
 
     old = client.get(
@@ -671,6 +696,22 @@ def test_admin_can_rotate_a_device_pairing(client, db):
     )
     assert old.status_code == 401
     assert new.status_code == 200
+
+    # Expired codes cannot be exchanged.
+    expired = client.post(
+        f"/admin/devices/{device.id}/pair",
+        data={"server_url": "https://pay.example.com", "csrf_token": _csrf(client)},
+    )
+    expired_code = _pairing_code(expired.text)
+    record = db.scalar(
+        select(DevicePairingCode).where(
+            DevicePairingCode.code_hash != ""
+        ).order_by(DevicePairingCode.id.desc())
+    )
+    assert record is not None
+    record.expires_at = record.created_at.replace(year=2000)
+    db.commit()
+    assert _exchange_code(client, expired_code).status_code == 400
 
 
 def test_revoked_device_cannot_be_paired_again(client, db):

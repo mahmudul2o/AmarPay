@@ -163,16 +163,27 @@ Authorization: Bearer amp_…   (devices:write)
     "created_at": "...",
     "last_seen_at": null
   },
-  "token": "…shown once…",
-  "pairing_uri": "amarpay://pair?server=https%3A%2F%2Fpay.example.com&token=…",
-  "message": "Store this token in the companion app. It is shown only once."
+  "token": "…shown once for manual setup…",
+  "pairing_uri": "amarpay://pair?server=https%3A%2F%2Fpay.example.com&code=…",
+  "pairing_code_expires_in": 600,
+  "message": "The pairing QR code is single-use and expires in 10 minutes. The token is for manual setup and is shown only once."
 }
 ```
 
-`pairing_uri` is what the dashboard renders as a QR code. In the app, scan it,
-paste it, or open it as a deep link and the server URL plus device token are
-filled in automatically. Manual entry of both values is still supported in the
-app's Settings screen.
+`pairing_uri` is what the dashboard renders as a QR code. The code inside it is
+single-use and expires after 10 minutes. In the app, scan it, paste it, or open it
+as a deep link, confirm the server host, and the app exchanges the code:
+
+```http
+POST /api/v1/pair
+Content-Type: application/json
+
+{ "code": "…" }
+```
+
+The response returns the device and a fresh `token` (shown once). The code cannot
+be reused, and a new exchange rotates the device token. Legacy links containing
+`token=…` and manual entry of both values remain supported for manual setup.
 
 `GET /api/v1/devices` lists phones (id, status, last seen). Revoke with:
 
@@ -181,9 +192,9 @@ POST /api/v1/devices/{device_id}/revoke
 ```
 
 A revoked device can no longer upload SMS. From `/admin/devices` you can also
-press **Pair again** for an active phone: this rotates its token and shows a new
-QR code, which is the right move after reinstalling the app. The previous token
-stops working immediately.
+press **Pair again** for an active phone: this issues a new single-use QR code.
+The current phone keeps working until the new code is exchanged, then its old
+token stops working. This is the right move after reinstalling the app.
 
 ### Upload path
 
@@ -210,13 +221,19 @@ evidence, and records manual review or offline payment decisions. These routes
 exist only for the Android app; they are not part of the website integration.
 
 ```http
-GET  /api/v1/app/overview?status=all|open|paid&limit=50&before_id=…  (device token)
-POST /api/v1/app/invoices                                            (device token)
-GET  /api/v1/app/invoices/{invoice_number}                           (device token)
-POST /api/v1/app/invoices/{invoice_number}/manual-payment            (device token)
-POST /api/v1/app/reviews/{submission_id}/approve                     (device token)
-POST /api/v1/app/reviews/{submission_id}/reject                      (device token)
+GET  /api/v1/app/overview?status=all|open|paid&q=…&limit=50&before_id=…  (device token)
+POST /api/v1/app/invoices                                                (device token)
+GET  /api/v1/app/invoices/{invoice_number}                               (device token)
+POST /api/v1/app/invoices/{invoice_number}/manual-payment                (device token)
+POST /api/v1/app/invoices/{invoice_number}/cancel                        (device token)
+POST /api/v1/app/reviews/{submission_id}/approve                         (device token)
+POST /api/v1/app/reviews/{submission_id}/reject                          (device token)
 ```
+
+`q` searches invoice number, client name, and description. Invoice items include
+`payment_expires_at` and `redirect_url`; `POST /api/v1/app/invoices` accepts
+optional `due_date`, `redirect_url`, and `notes`. `POST .../cancel` cancels an
+unpaid invoice (recorded as `device:<name>`; paid invoices return 409).
 
 `overview` returns the totals, today's summary, up to 50 invoices (cursor-paged
 via `before_id` / `has_more` / `next_before_id`), unmatched wallet SMS events,

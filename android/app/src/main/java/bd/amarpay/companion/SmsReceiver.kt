@@ -19,6 +19,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (messages.isEmpty()) return
 
         val settings = SettingsStore(context).load()
+        if (!settings.isConfigured) return
         val patterns = settings.senderPatterns
         if (patterns.isEmpty()) return
 
@@ -33,7 +34,7 @@ class SmsReceiver : BroadcastReceiver() {
                 val body = parts.joinToString(separator = "") { it.messageBody.orEmpty() }
                 if (body.isBlank()) return@forEach
                 val receivedAt = parts.first().timestampMillis
-                if (queue.add(sender, body, receivedAt)) {
+                if (queue.add(sender, body, receivedAt, settings.normalizedServerUrl)) {
                     queued = true
                 }
             }

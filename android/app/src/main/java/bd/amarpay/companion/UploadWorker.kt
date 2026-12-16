@@ -48,7 +48,7 @@ class UploadWorker(
         val notifier = Notifier(applicationContext)
 
         while (true) {
-            val item = queue.peek() ?: break
+            val item = queue.peekForServer(settings.normalizedServerUrl) ?: break
             val outcome = api.post(item)
             when (outcome) {
                 is UploadOutcome.Accepted -> {

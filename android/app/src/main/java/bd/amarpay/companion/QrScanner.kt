@@ -23,7 +23,7 @@ internal fun rememberQrPairingLauncher(viewModel: MainViewModel): () -> Unit {
         if (parsed == null) {
             viewModel.showNotice(invalidNotice)
         } else {
-            viewModel.applyPairing(parsed)
+            viewModel.requestPairing(parsed)
         }
     }
 

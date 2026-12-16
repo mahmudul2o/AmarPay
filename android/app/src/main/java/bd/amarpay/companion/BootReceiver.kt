@@ -13,8 +13,11 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val settings = SettingsStore(context).load()
-        if (settings.isConfigured && settings.autoUpload) {
-            UploadScheduler.enqueue(context)
+        if (settings.isConfigured) {
+            UploadScheduler.ensureWatchdog(context)
+            if (settings.autoUpload) {
+                UploadScheduler.enqueue(context)
+            }
         }
     }
 }
