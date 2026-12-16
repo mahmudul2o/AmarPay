@@ -8,39 +8,39 @@
       <span class="brand-name">AmarPay</span>
     </div>
     <a class="admin-nav-link {% if active_nav == 'dashboard' %}is-active{% endif %}" href="/admin">
-      <span class="nav-icon">📊</span> Dashboard
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" rx="2"/><path d="M3 9h9M9 3v9"/></svg> Dashboard
     </a>
     <a class="admin-nav-link {% if active_nav == 'invoices' %}is-active{% endif %}" href="/admin/invoices">
-      <span class="nav-icon">🧾</span> Invoices
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Invoices
     </a>
     <a class="admin-nav-link {% if active_nav == 'accounts' %}is-active{% endif %}" href="/admin/accounts">
-      <span class="nav-icon">🏦</span> Wallets
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4" width="7" height="16" rx="2" ry="2"/><rect x="9" y="4" width="5" height="16" rx="2" ry="2"/><line x1="12" y1="20" x2="12" y2="20"/></svg> Wallets
     </a>
     <a class="admin-nav-link {% if active_nav == 'devices' %}is-active{% endif %}" href="/admin/devices">
-      <span class="nav-icon">📱</span> Devices
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="18" rx="2" ry="2"/><line x1="12" y1="18" x2="12" y2="18"/></svg> Devices
     </a>
     <a class="admin-nav-link {% if active_nav == 'api-keys' %}is-active{% endif %}" href="/admin/api-keys">
-      <span class="nav-icon">🔑</span> API keys
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 2l-2 2m-7 6 7 7m-7-7l-2.3 4.3m0 0L3 17m0 0l3 4.5m 4.5-1.5L20 9"/></svg> API keys
     </a>
     <a class="admin-nav-link {% if active_nav == 'reviews' %}is-active{% endif %}" href="/admin/reviews">
-      <span class="nav-icon">⏳</span> Review
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Review
     </a>
     <a class="admin-nav-link {% if active_nav == 'sms' %}is-active{% endif %}" href="/admin/sms">
-      <span class="nav-icon">💬</span> SMS events
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> SMS events
     </a>
     <a class="admin-nav-link {% if active_nav == 'audit' %}is-active{% endif %}" href="/admin/audit">
-      <span class="nav-icon">📜</span> Audit
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12H2M2 15h6M2 18h6M21 12h-9M21 15h-6M21 18h-6M15 10v6M18 10v6"/></svg> Audit
     </a>
     <a class="admin-nav-link {% if active_nav == 'security' %}is-active{% endif %}" href="/admin/security">
-      <span class="nav-icon">🔒</span> Security
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Security
     </a>
     <a class="admin-nav-link {% if active_nav == 'reconciliation' %}is-active{% endif %}" href="/admin/reconciliation">
-      <span class="nav-icon">📈</span> Reconciliation
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="18 20 12 14 6 8"/><polyline points="14 4 20 4 20 10"/></svg> Reconciliation
     </a>
     <form method="post" action="/admin/logout" class="admin-signout">
       <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
       <button type="submit" class="link-button">
-        <span class="nav-icon">🚪</span> Sign out
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg> Sign out
       </button>
     </form>
   </nav>
