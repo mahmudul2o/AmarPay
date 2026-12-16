@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -15,11 +17,16 @@ from app.models import (
     Device,
     Invoice,
     LedgerEntry,
+    PaymentAccount,
     PaymentSubmission,
     SmsEvent,
 )
-from app.models.enums import InvoiceStatus, SmsMatchStatus, SubmissionStatus
-from app.services.invoices import create_invoice, parse_amount
+from app.models.enums import PROVIDER_LABELS, InvoiceStatus, SmsMatchStatus, SubmissionStatus
+from app.services.invoices import (
+    add_payment_account,
+    create_invoice,
+    parse_amount,
+)
 from app.services.review import approve_submission, record_audit, reject_submission
 from app.services.settings_store import (
     AUTO_APPROVE_KEY,
@@ -62,6 +69,81 @@ def _safe_next(value: str | None) -> str:
 
 def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
+
+
+ACCOUNT_TYPES = ("personal", "business", "agent")
+
+
+def _clean_account_number(value: str) -> str:
+    digits = re.sub(r"\D", "", value or "")
+    if digits.startswith("88") and len(digits) == 13:
+        digits = digits[2:]
+    return digits
+
+
+def _validate_account_form(form: dict) -> str | None:
+    if form.get("provider") not in PROVIDER_LABELS:
+        return "Choose a wallet provider."
+    if not form.get("label", "").strip():
+        return "Give this wallet a short label."
+    number = form.get("number", "")
+    if not number.isdigit() or not 10 <= len(number) <= 20:
+        return "Enter the wallet account number using digits only."
+    if not form.get("holder", "").strip():
+        return "Enter the account holder name."
+    if form.get("account_type") not in ACCOUNT_TYPES:
+        return "Choose the account type."
+    return None
+
+
+def _account_form_values(
+    *,
+    provider: str,
+    label: str,
+    number: str,
+    holder: str,
+    account_type: str,
+    instructions: str,
+    sort_order: str,
+    active: str,
+) -> dict:
+    return {
+        "provider": provider,
+        "label": label,
+        "number": _clean_account_number(number),
+        "holder": holder,
+        "account_type": account_type,
+        "instructions": instructions,
+        "sort_order": sort_order,
+        "active": active,
+    }
+
+
+def _render_account_form(
+    request: Request,
+    admin: AdminUser,
+    form: dict,
+    *,
+    account: PaymentAccount | None = None,
+    error: str | None = None,
+    status_code: int = 200,
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/account_form.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "form": form,
+            "account": account,
+            "error": error,
+            "providers": list(PROVIDER_LABELS.items()),
+            "account_types": ACCOUNT_TYPES,
+            "active_nav": "accounts",
+        },
+        status_code=status_code,
+    )
 
 
 def _render_login(
@@ -168,6 +250,266 @@ def logout(
     return response
 
 
+@router.get("/accounts")
+def account_list(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    accounts = list(
+        db.scalars(
+            select(PaymentAccount).order_by(PaymentAccount.sort_order, PaymentAccount.id)
+        )
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/accounts.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "accounts": accounts,
+            "active_nav": "accounts",
+        },
+    )
+
+
+@router.get("/accounts/new")
+def new_account_form(
+    request: Request,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return _render_account_form(
+        request,
+        admin,
+        {
+            "provider": "bkash",
+            "label": "",
+            "number": "",
+            "holder": "",
+            "account_type": "personal",
+            "instructions": "Send the exact invoice amount using Send Money, then submit the transaction ID.",
+            "sort_order": "0",
+            "active": "on",
+        },
+    )
+
+
+@router.post("/accounts/new")
+def create_account_action(
+    request: Request,
+    provider: str = Form(...),
+    label: str = Form(...),
+    number: str = Form(...),
+    holder: str = Form(...),
+    account_type: str = Form("personal"),
+    instructions: str = Form(""),
+    sort_order: str = Form("0"),
+    active: str = Form("off"),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    form = _account_form_values(
+        provider=provider.strip().lower(),
+        label=label.strip(),
+        number=number,
+        holder=holder.strip(),
+        account_type=account_type,
+        instructions=instructions.strip(),
+        sort_order=sort_order,
+        active=active,
+    )
+    error = _validate_account_form(form)
+    if error:
+        return _render_account_form(request, admin, form, error=error, status_code=400)
+
+    try:
+        sort_order_value = int(form["sort_order"] or 0)
+    except ValueError:
+        return _render_account_form(
+            request, admin, form, error="Sort order must be a whole number.", status_code=400
+        )
+
+    try:
+        account = add_payment_account(
+            db,
+            provider=form["provider"],
+            label=form["label"],
+            account_number=form["number"],
+            account_holder=form["holder"],
+            account_type=form["account_type"],
+            instructions=form["instructions"] or None,
+            sort_order=sort_order_value,
+            active=form["active"] == "on",
+        )
+        record_audit(
+            db,
+            actor=admin.email,
+            action="payment_account.created",
+            target_type="payment_account",
+            target_id=account.id,
+            detail=f"{account.provider} · {account.label}",
+            ip=_client_ip(request),
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _render_account_form(
+            request,
+            admin,
+            form,
+            error="That wallet number is already configured for this provider.",
+            status_code=400,
+        )
+
+    return RedirectResponse(url="/admin/accounts", status_code=303)
+
+
+@router.get("/accounts/{account_id}/edit")
+def edit_account_form(
+    request: Request,
+    account_id: int,
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    account = db.get(PaymentAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="Payment account not found.")
+    return _render_account_form(
+        request,
+        admin,
+        {
+            "provider": account.provider,
+            "label": account.label,
+            "number": account.account_number,
+            "holder": account.account_holder,
+            "account_type": account.account_type,
+            "instructions": account.instructions or "",
+            "sort_order": str(account.sort_order),
+            "active": "on" if account.active else "off",
+        },
+        account=account,
+    )
+
+
+@router.post("/accounts/{account_id}/edit")
+def edit_account_action(
+    request: Request,
+    account_id: int,
+    provider: str = Form(...),
+    label: str = Form(...),
+    number: str = Form(...),
+    holder: str = Form(...),
+    account_type: str = Form("personal"),
+    instructions: str = Form(""),
+    sort_order: str = Form("0"),
+    active: str = Form("off"),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    account = db.get(PaymentAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="Payment account not found.")
+
+    form = _account_form_values(
+        provider=provider.strip().lower(),
+        label=label.strip(),
+        number=number,
+        holder=holder.strip(),
+        account_type=account_type,
+        instructions=instructions.strip(),
+        sort_order=sort_order,
+        active=active,
+    )
+    error = _validate_account_form(form)
+    if error:
+        return _render_account_form(
+            request, admin, form, account=account, error=error, status_code=400
+        )
+
+    try:
+        sort_order_value = int(form["sort_order"] or 0)
+    except ValueError:
+        return _render_account_form(
+            request,
+            admin,
+            form,
+            account=account,
+            error="Sort order must be a whole number.",
+            status_code=400,
+        )
+
+    account.provider = form["provider"]
+    account.label = form["label"]
+    account.account_number = form["number"]
+    account.account_holder = form["holder"]
+    account.account_type = form["account_type"]
+    account.instructions = form["instructions"] or None
+    account.sort_order = sort_order_value
+    account.active = form["active"] == "on"
+
+    try:
+        record_audit(
+            db,
+            actor=admin.email,
+            action="payment_account.updated",
+            target_type="payment_account",
+            target_id=account.id,
+            detail=f"{account.provider} · {account.label}",
+            ip=_client_ip(request),
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _render_account_form(
+            request,
+            admin,
+            form,
+            account=account,
+            error="That wallet number is already configured for this provider.",
+            status_code=400,
+        )
+
+    return RedirectResponse(url="/admin/accounts", status_code=303)
+
+
+@router.post("/accounts/{account_id}/toggle")
+def toggle_account_action(
+    request: Request,
+    account_id: int,
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+    account = db.get(PaymentAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="Payment account not found.")
+
+    account.active = not account.active
+    record_audit(
+        db,
+        actor=admin.email,
+        action="payment_account.toggled",
+        target_type="payment_account",
+        target_id=account.id,
+        detail=f"{account.provider} · {account.label} · {'active' if account.active else 'paused'}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin/accounts", status_code=303)
+
+
 @router.get("")
 def dashboard(
     request: Request,
@@ -213,6 +555,11 @@ def dashboard(
         db.scalars(select(SmsEvent).order_by(SmsEvent.id.desc()).limit(6))
     )
     device = db.scalar(select(Device).order_by(Device.id.desc()).limit(1))
+    active_account_count = db.scalar(
+        select(func.count())
+        .select_from(PaymentAccount)
+        .where(PaymentAccount.active.is_(True))
+    )
 
     return templates.TemplateResponse(
         request=request,
@@ -231,6 +578,7 @@ def dashboard(
             "recent_invoices": recent_invoices,
             "recent_events": recent_events,
             "device": device,
+            "active_account_count": active_account_count,
             "auto_approve": auto_approve_enabled(db),
             "auto_approve_source": auto_approve_source(db),
             "active_nav": "dashboard",
@@ -401,6 +749,11 @@ def invoice_detail(
             .order_by(LedgerEntry.id.desc())
         )
     )
+    active_account_count = db.scalar(
+        select(func.count())
+        .select_from(PaymentAccount)
+        .where(PaymentAccount.active.is_(True))
+    )
 
     return templates.TemplateResponse(
         request=request,
@@ -413,6 +766,7 @@ def invoice_detail(
             "submissions": submissions,
             "sms_events": sms_events,
             "ledger_entries": ledger_entries,
+            "active_account_count": active_account_count,
             "active_nav": "invoices",
         },
     )

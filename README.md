@@ -113,7 +113,7 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 - The app allows cleartext HTTP for local testing over `adb reverse`. Use HTTPS before forwarding real SMS away from this machine.
 - The device token is stored in app-private storage; Android Keystore encryption is a hardening item.
 - SMS approval is a signal, not proof. Keep daily wallet reconciliation.
-- Wallet accounts and invoices created before this dashboard existed may still be managed with the CLI; the dashboard can create invoices but not edit wallet accounts yet.
+- Wallet accounts and invoices can be managed from the dashboard (add, edit, pause) or with the CLI.
 
 ## Local development
 

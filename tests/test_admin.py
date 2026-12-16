@@ -3,8 +3,17 @@ import re
 from sqlalchemy import select
 
 from app.core.security import hash_password
-from app.models import AdminSession, AdminUser, AuditLog, Invoice, LedgerEntry, PaymentSubmission
+from app.models import (
+    AdminSession,
+    AdminUser,
+    AuditLog,
+    Invoice,
+    LedgerEntry,
+    PaymentAccount,
+    PaymentSubmission,
+)
 from app.models.enums import InvoiceStatus, SubmissionStatus
+from app.services.invoices import add_payment_account, create_invoice
 
 
 def _form_token(client, path="/admin/login", field="form_token") -> str:
@@ -303,3 +312,174 @@ def test_logout_revokes_session(client, db):
     session = db.scalar(select(AdminSession))
     assert session.revoked is True
     assert client.get("/admin", follow_redirects=False).status_code == 303
+
+
+def test_admin_can_add_a_wallet_and_customer_sees_it(client, db):
+    invoice = create_invoice(
+        db,
+        client_name="Wallet Client",
+        description="Wallet test",
+        amount_poisha=25000,
+    )
+    db.commit()
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        "/admin/accounts/new",
+        data={
+            "provider": "nagad",
+            "label": "Nagad personal",
+            "number": "01800 000000",
+            "holder": "Owner",
+            "account_type": "personal",
+            "instructions": "Send the exact amount, then submit the TrxID.",
+            "sort_order": "2",
+            "active": "on",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    account = db.scalar(select(PaymentAccount))
+    assert account is not None
+    assert account.provider == "nagad"
+    assert account.account_number == "01800000000"
+    assert account.active is True
+    assert account.sort_order == 2
+    audit = db.scalar(
+        select(AuditLog).where(AuditLog.action == "payment_account.created")
+    )
+    assert audit is not None
+
+    page = client.get(f"/i/{invoice.public_token}")
+    assert "Nagad personal" in page.text
+    assert "No payment methods are active" not in page.text
+
+
+def test_duplicate_wallet_is_rejected(client, db):
+    _make_admin(db)
+    _login(client)
+
+    payload = {
+        "provider": "bkash",
+        "label": "bKash personal",
+        "number": "01700000000",
+        "holder": "Owner",
+        "account_type": "personal",
+        "sort_order": "1",
+        "active": "on",
+        "csrf_token": _csrf(client),
+    }
+    assert (
+        client.post("/admin/accounts/new", data=payload, follow_redirects=False).status_code
+        == 303
+    )
+
+    duplicate = client.post(
+        "/admin/accounts/new",
+        data={**payload, "label": "Second bKash", "csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    assert duplicate.status_code == 400
+    assert "already configured" in duplicate.text
+    assert len(list(db.scalars(select(PaymentAccount)))) == 1
+
+
+def test_paused_wallet_disappears_from_the_invoice_page(client, db):
+    invoice = create_invoice(
+        db,
+        client_name="Pause Client",
+        description="Pause test",
+        amount_poisha=10000,
+    )
+    account = add_payment_account(
+        db,
+        provider="bkash",
+        label="bKash personal",
+        account_number="01700000000",
+        account_holder="Owner",
+    )
+    db.commit()
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        f"/admin/accounts/{account.id}/toggle",
+        data={"csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    assert db.get(PaymentAccount, account.id).active is False
+    page = client.get(f"/i/{invoice.public_token}")
+    assert "No payment methods are active" in page.text
+    assert "bKash personal" not in page.text
+
+
+def test_admin_can_edit_a_wallet(client, db):
+    account = add_payment_account(
+        db,
+        provider="upay",
+        label="Old label",
+        account_number="01900000000",
+        account_holder="Owner",
+    )
+    db.commit()
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        f"/admin/accounts/{account.id}/edit",
+        data={
+            "provider": "upay",
+            "label": "Upay personal",
+            "number": "01900000000",
+            "holder": "Owner Name",
+            "account_type": "personal",
+            "instructions": "Use Send Money.",
+            "sort_order": "5",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    refreshed = db.get(PaymentAccount, account.id)
+    assert refreshed.label == "Upay personal"
+    assert refreshed.account_holder == "Owner Name"
+    assert refreshed.instructions == "Use Send Money."
+    assert refreshed.active is False
+    audit = db.scalar(
+        select(AuditLog).where(AuditLog.action == "payment_account.updated")
+    )
+    assert audit is not None
+
+
+def test_wallet_number_must_be_digits(client, db):
+    _make_admin(db)
+    _login(client)
+
+    response = client.post(
+        "/admin/accounts/new",
+        data={
+            "provider": "bkash",
+            "label": "bKash personal",
+            "number": "01700-abc",
+            "holder": "Owner",
+            "account_type": "personal",
+            "sort_order": "0",
+            "active": "on",
+            "csrf_token": _csrf(client),
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 400
+    assert "digits only" in response.text
+    assert db.scalar(select(PaymentAccount)) is None

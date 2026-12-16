@@ -309,7 +309,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 - [x] Client and invoice creation (CLI and admin form).
 - [x] BDT amounts in poisha, invoice numbering, due dates.
 - [x] Public invoice page with an unguessable token.
-- [x] Payment-account configuration (bKash, Nagad, Rocket, Upay, other) via CLI.
+- [x] Payment-account configuration (bKash, Nagad, Rocket, Upay, other) via CLI and the admin Wallets page (add, edit, pause).
 - [x] Customer payment submission form (sender number, transaction ID).
 - **Exit:** met.
 

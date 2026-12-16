@@ -1,0 +1,65 @@
+{% extends "admin/layout.html" %}
+{% block title %}Wallets · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Payment methods</p>
+    <h1>Wallet accounts</h1>
+    <p>Customers only see active wallets on the invoice page. Pause one to stop new payments to it.</p>
+  </div>
+  <div class="heading-aside">
+    <a class="primary-button inline" href="/admin/accounts/new">Add wallet</a>
+  </div>
+</section>
+
+<section class="panel">
+  {% if accounts %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Wallet</th>
+            <th>Label</th>
+            <th>Number</th>
+            <th>Holder</th>
+            <th>Type</th>
+            <th>Order</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr>
+              <td>{{ account.provider|provider_label }}</td>
+              <td>{{ account.label }}</td>
+              <td>{{ account.account_number }}</td>
+              <td>{{ account.account_holder }}</td>
+              <td>{{ account.account_type|status_label }}</td>
+              <td>{{ account.sort_order }}</td>
+              <td>
+                <span class="status-pill status-{{ 'active' if account.active else 'revoked' }}">
+                  {{ 'Active' if account.active else 'Paused' }}
+                </span>
+              </td>
+              <td class="row-actions">
+                <a href="/admin/accounts/{{ account.id }}/edit">Edit</a>
+                <form method="post" action="/admin/accounts/{{ account.id }}/toggle">
+                  <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                  <button type="submit" class="link-button">
+                    {{ 'Pause' if account.active else 'Activate' }}
+                  </button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">
+      No wallet accounts yet. <a href="/admin/accounts/new">Add your first wallet</a> so customers can pay.
+    </p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -13,6 +13,13 @@
   </div>
 </section>
 
+{% if active_account_count == 0 %}
+  <div class="notice notice-warning admin-notice">
+    <strong>No active payment methods.</strong>
+    <span>The customer cannot pay this invoice yet. <a href="/admin/accounts/new">Add a wallet account</a>.</span>
+  </div>
+{% endif %}
+
 <div class="admin-columns">
   <section class="panel">
     <div class="panel-heading"><h2>Details</h2></div>

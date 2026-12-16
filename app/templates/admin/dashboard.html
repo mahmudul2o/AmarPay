@@ -24,6 +24,13 @@
   </div>
 </section>
 
+{% if active_account_count == 0 %}
+  <div class="notice notice-warning admin-notice">
+    <strong>No payment methods yet.</strong>
+    <span>Customers cannot pay an invoice until you add a wallet. <a href="/admin/accounts/new">Add a wallet account</a>.</span>
+  </div>
+{% endif %}
+
 <section class="stat-grid">
   <div class="stat-card">
     <span class="stat-label">Outstanding</span>

@@ -792,3 +792,38 @@ code {
   .form-actions .primary-button.inline { width: 100%; }
   .form-actions .secondary-button { width: 100%; }
 }
+
+/* Wallet admin */
+
+.admin-form select,
+.admin-form textarea {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.admin-form textarea { resize: vertical; min-height: 76px; }
+.admin-form select:focus,
+.admin-form textarea:focus { outline: 3px solid rgba(11, 93, 75, 0.16); border-color: var(--green); }
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.checkbox-field input { width: 17px; height: 17px; accent-color: var(--green); }
+
+.row-actions { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.row-actions a { font-weight: 700; text-decoration: none; }
+.row-actions form { display: inline; }
+.row-actions .link-button { padding: 0; font-size: 12px; }
+.row-actions .link-button:hover { background: none; text-decoration: underline; }
+
+.admin-notice { margin-bottom: 4px; }

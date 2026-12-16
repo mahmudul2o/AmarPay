@@ -1,0 +1,78 @@
+{% extends "admin/layout.html" %}
+{% block title %}{{ 'Edit wallet' if account else 'Add wallet' }} · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/accounts">Wallets</a> / {{ 'Edit' if account else 'New' }}</p>
+    <h1>{{ 'Edit wallet account' if account else 'Add a wallet account' }}</h1>
+    <p>These details are shown to the customer after they choose this wallet. Use a personal account you control.</p>
+  </div>
+</section>
+
+<section class="panel form-panel-wide">
+  {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+  <form method="post"
+        action="{{ '/admin/accounts/' ~ account.id ~ '/edit' if account else '/admin/accounts/new' }}"
+        class="admin-form">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Wallet provider</span>
+        <select name="provider" required>
+          {% for key, label in providers %}
+            <option value="{{ key }}" {% if form.provider == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Label</span>
+        <input type="text" name="label" value="{{ form.label }}" maxlength="80" placeholder="bKash personal" required>
+      </label>
+    </div>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Wallet number</span>
+        <input type="text" name="number" value="{{ form.number }}" inputmode="numeric" maxlength="20" placeholder="01XXXXXXXXX" required>
+      </label>
+      <label class="field">
+        <span>Account holder</span>
+        <input type="text" name="holder" value="{{ form.holder }}" maxlength="120" required>
+      </label>
+    </div>
+
+    <div class="form-grid">
+      <label class="field">
+        <span>Account type</span>
+        <select name="account_type" required>
+          {% for type in account_types %}
+            <option value="{{ type }}" {% if form.account_type == type %}selected{% endif %}>{{ type|status_label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span>Sort order</span>
+        <input type="number" name="sort_order" value="{{ form.sort_order }}" min="0" max="999" step="1">
+        <small class="field-hint">Lower numbers appear first.</small>
+      </label>
+    </div>
+
+    <label class="field">
+      <span>Payment instructions (optional)</span>
+      <textarea name="instructions" rows="3" maxlength="1000" placeholder="Send the exact invoice amount using Send Money, then submit the transaction ID.">{{ form.instructions }}</textarea>
+    </label>
+
+    <label class="checkbox-field">
+      <input type="checkbox" name="active" value="on" {% if form.active == 'on' %}checked{% endif %}>
+      <span>Active — show this wallet to customers</span>
+    </label>
+
+    <div class="form-actions">
+      <button type="submit" class="primary-button inline">{{ 'Save changes' if account else 'Add wallet' }}</button>
+      <a class="secondary-button" href="/admin/accounts">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
