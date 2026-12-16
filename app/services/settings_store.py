@@ -7,6 +7,7 @@ from app.models import AppSetting
 
 AUTO_APPROVE_KEY = "auto_approve"
 BALANCE_VERIFY_KEY = "balance_verify"
+AMOUNT_TOLERANCE_KEY = "amount_tolerance_poisha"
 
 
 def get_setting(db: Session, key: str) -> str | None:
@@ -49,3 +50,19 @@ def balance_verify_enabled(db: Session) -> bool:
 
 def balance_verify_source(db: Session) -> str:
     return "database" if get_setting(db, BALANCE_VERIFY_KEY) is not None else "environment"
+
+
+def amount_tolerance_poisha(db: Session) -> int:
+    """Allowed +/- difference in poisha for auto-approval (0 disables tolerance)."""
+
+    stored = get_setting(db, AMOUNT_TOLERANCE_KEY)
+    if stored is None:
+        return max(0, get_settings().amount_tolerance_poisha)
+    try:
+        return max(0, int(stored))
+    except ValueError:
+        return max(0, get_settings().amount_tolerance_poisha)
+
+
+def amount_tolerance_source(db: Session) -> str:
+    return "database" if get_setting(db, AMOUNT_TOLERANCE_KEY) is not None else "default"

@@ -1,0 +1,68 @@
+<dialog id="balance-match-dialog" class="balance-dialog">
+  <div class="balance-dialog-card">
+    <h3>Wallet balance does not match</h3>
+    <p id="balance-dialog-reason" class="panel-note"></p>
+    <p>Do you want to match the wallet's current balance with this payment?</p>
+    <div class="balance-dialog-actions">
+      <button type="button" class="primary-button inline" id="balance-dialog-match">
+        Approve &amp; match balance
+      </button>
+      <button type="button" class="secondary-button" id="balance-dialog-keep">
+        Approve without matching
+      </button>
+      <button type="button" class="link-button" id="balance-dialog-cancel">Cancel</button>
+    </div>
+  </div>
+</dialog>
+<script>
+(function () {
+  const dialog = document.getElementById('balance-match-dialog');
+  const reasonEl = document.getElementById('balance-dialog-reason');
+  const matchBtn = document.getElementById('balance-dialog-match');
+  const keepBtn = document.getElementById('balance-dialog-keep');
+  const cancelBtn = document.getElementById('balance-dialog-cancel');
+  let pendingForm = null;
+
+  window.handleBalanceApprove = function (form) {
+    if (form.dataset.confirmed === '1') {
+      return true;
+    }
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      const target = form.dataset.targetBalance || 'this payment';
+      const sync = confirm(
+        (form.dataset.reason || 'Wallet balance does not match.') +
+        '\n\nClick OK to match wallet balance to ' + target +
+        ', or Cancel to keep the current balance without matching.'
+      );
+      form.querySelector('input[name="sync_balance"]').value = sync ? 'true' : 'false';
+      form.dataset.confirmed = '1';
+      return true;
+    }
+    pendingForm = form;
+    const target = form.dataset.targetBalance;
+    const keep = form.dataset.keepBalance;
+    reasonEl.textContent = form.dataset.reason || '';
+    matchBtn.textContent = target ? ('Approve & match to ' + target) : 'Approve & match balance';
+    keepBtn.textContent = keep ? ('Approve & keep ' + keep) : 'Approve without matching';
+    dialog.showModal();
+    return false;
+  };
+
+  function submitChoice(sync) {
+    if (!pendingForm) return;
+    const form = pendingForm;
+    pendingForm = null;
+    dialog.close();
+    form.querySelector('input[name="sync_balance"]').value = sync ? 'true' : 'false';
+    form.dataset.confirmed = '1';
+    form.submit();
+  }
+
+  if (matchBtn) matchBtn.addEventListener('click', function () { submitChoice(true); });
+  if (keepBtn) keepBtn.addEventListener('click', function () { submitChoice(false); });
+  if (cancelBtn) cancelBtn.addEventListener('click', function () {
+    pendingForm = null;
+    dialog.close();
+  });
+})();
+</script>

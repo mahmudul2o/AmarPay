@@ -13,8 +13,13 @@ from app.models.enums import (
     SmsParseStatus,
     SubmissionStatus,
 )
-from app.services.balances import verify_credit
-from app.services.settings_store import auto_approve_enabled, balance_verify_enabled
+from app.services.balances import format_poisha, verify_credit
+from app.services.email import send_email
+from app.services.settings_store import (
+    amount_tolerance_poisha,
+    auto_approve_enabled,
+    balance_verify_enabled,
+)
 
 settings = get_settings()
 
@@ -39,6 +44,9 @@ def _evaluate(
     if invoice is None or account is None:
         return SmsMatchStatus.UNMATCHED.value, "Invoice or payment account is missing."
 
+    if sms_event.amount_poisha is None:
+        return SmsMatchStatus.UNMATCHED.value, "SMS has no amount."
+
     if invoice.status == InvoiceStatus.PAID.value:
         return "already_paid", "This invoice is already paid."
 
@@ -52,10 +60,12 @@ def _evaluate(
     if sms_event.transaction_id != submission.transaction_id:
         return SmsMatchStatus.UNMATCHED.value, "Transaction IDs do not match."
 
-    if sms_event.amount_poisha != submission.amount_poisha:
+    tolerance = amount_tolerance_poisha(db)
+    if abs(sms_event.amount_poisha - submission.amount_poisha) > tolerance:
         return SmsMatchStatus.UNMATCHED.value, "SMS amount does not match the submitted amount."
 
-    if sms_event.amount_poisha != invoice.amount_poisha:
+    diff_invoice = abs(sms_event.amount_poisha - invoice.amount_poisha)
+    if diff_invoice > tolerance:
         return SmsMatchStatus.UNMATCHED.value, "SMS amount does not match the invoice amount."
 
     if sms_event.provider != account.provider:
@@ -69,17 +79,23 @@ def _evaluate(
         if age > timedelta(minutes=settings.sms_max_age_minutes):
             return SmsMatchStatus.UNMATCHED.value, "SMS is older than the allowed window."
 
-    match_note = "Transaction ID, amount, wallet, and sender matched."
+    credited_poisha = sms_event.amount_poisha
+    tolerance_note = (
+        f" (within {format_poisha(tolerance)} tolerance; received {format_poisha(credited_poisha)})"
+        if diff_invoice > 0
+        else ""
+    )
+    match_note = f"Transaction ID, amount, wallet, and sender matched.{tolerance_note}"
 
     # The wallet's own balance is the strongest signal we have: a real credit
-    # must move the balance by exactly the invoice amount. It is opt-in because
+    # must move the balance by the credited amount. It is opt-in because
     # it needs complete wallet SMS forwarding.
     if balance_verify_enabled(db):
-        check = verify_credit(sms_event, account, invoice.amount_poisha)
+        check = verify_credit(sms_event, account, credited_poisha)
         if not check.ok:
             return "pending_review", check.note
         match_note = (
-            "Transaction ID, amount, wallet, sender, and balance matched."
+            f"Transaction ID, amount, wallet, sender, and balance matched.{tolerance_note}"
         )
 
     if not auto_approve_enabled(db):
@@ -99,7 +115,7 @@ def _evaluate(
                 invoice_id=invoice.id,
                 submission_id=submission.id,
                 entry_type="charge",
-                amount_poisha=invoice.amount_poisha,
+                amount_poisha=credited_poisha,
                 currency=invoice.currency,
                 description=f"Payment for {invoice.invoice_number}",
             )
@@ -127,7 +143,28 @@ def _mark_review(
     sms_event.match_status = SmsMatchStatus.UNMATCHED.value
     sms_event.match_note = note[:255]
     sms_event.matched_submission_id = None
+    _notify_review_needed(invoice, submission, note)
     return "pending_review", note
+
+
+def _notify_review_needed(
+    invoice: Invoice | None, submission: PaymentSubmission, note: str
+) -> None:
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    if not settings.admin_email or not invoice:
+        return
+    send_email(
+        settings.admin_email,
+        f"AmarPay: payment needs review ({invoice.invoice_number})",
+        (
+            f"A payment for invoice {invoice.invoice_number} "
+            f"({format_poisha(submission.amount_poisha)}) needs your review.\n"
+            f"Reason: {note}\n"
+            f"Review it at {settings.base_url}/admin/reviews\n"
+        ),
+    )
 
 
 def evaluate_submission(

@@ -37,8 +37,10 @@ from app.services.api_keys import (
     create_api_key,
     revoke_api_key,
 )
+from app.services.balances import assess_submission_balance, parse_balance_poisha
 from app.services.invoices import (
     add_payment_account,
+    cancel_overdue_invoices,
     create_device,
     create_invoice,
     parse_amount,
@@ -52,8 +54,11 @@ from app.services.review import (
     reject_submission,
 )
 from app.services.settings_store import (
+    AMOUNT_TOLERANCE_KEY,
     AUTO_APPROVE_KEY,
     BALANCE_VERIFY_KEY,
+    amount_tolerance_poisha,
+    amount_tolerance_source,
     auto_approve_enabled,
     auto_approve_source,
     balance_verify_enabled,
@@ -413,6 +418,8 @@ def logout(
 @router.get("/accounts")
 def account_list(
     request: Request,
+    error: str = "",
+    updated: str = "",
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -429,6 +436,8 @@ def account_list(
             "admin": admin,
             "session": request.state.admin_session,
             "accounts": accounts,
+            "error": error or None,
+            "updated": bool(updated),
             "active_nav": "accounts",
         },
     )
@@ -745,7 +754,7 @@ def api_key_create_action(
         return render_error("Give this key a name, for example the website using it.")
 
     try:
-        record, raw_key = create_api_key(db, name=form["name"], scopes=scopes)
+        record, raw_key = create_api_key(db, name=name.strip(), scopes=scopes)
     except ValueError as exc:
         return render_error(str(exc))
 
@@ -1004,9 +1013,12 @@ def api_key_revoke_action(
 @router.get("")
 def dashboard(
     request: Request,
+    error: str = "",
+    updated: str = "",
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    cancel_overdue_invoices(db)
     outstanding = db.scalar(
         select(func.coalesce(func.sum(Invoice.amount_poisha), 0)).where(
             Invoice.status.in_(OPEN_STATUSES)
@@ -1046,11 +1058,12 @@ def dashboard(
         db.scalars(select(SmsEvent).order_by(SmsEvent.id.desc()).limit(6))
     )
     device = db.scalar(select(Device).order_by(Device.id.desc()).limit(1))
-    active_account_count = db.scalar(
-        select(func.count())
-        .select_from(PaymentAccount)
-        .where(PaymentAccount.active.is_(True))
+    accounts = list(
+        db.scalars(
+            select(PaymentAccount).order_by(PaymentAccount.sort_order, PaymentAccount.id)
+        )
     )
+    active_account_count = sum(1 for account in accounts if account.active)
 
     return templates.TemplateResponse(
         request=request,
@@ -1069,11 +1082,16 @@ def dashboard(
             "recent_invoices": recent_invoices,
             "recent_events": recent_events,
             "device": device,
+            "accounts": accounts,
             "active_account_count": active_account_count,
             "auto_approve": auto_approve_enabled(db),
             "auto_approve_source": auto_approve_source(db),
             "balance_verify": balance_verify_enabled(db),
             "balance_verify_source": balance_verify_source(db),
+            "amount_tolerance_poisha": amount_tolerance_poisha(db),
+            "amount_tolerance_source": amount_tolerance_source(db),
+            "error": error or None,
+            "updated": bool(updated),
             "active_nav": "dashboard",
         },
     )
@@ -1083,13 +1101,19 @@ def dashboard(
 def invoice_list(
     request: Request,
     status: str = "",
+    limit: int = 50,
+    offset: int = 0,
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    query = select(Invoice).order_by(Invoice.id.desc()).limit(100)
+    query = select(Invoice).order_by(Invoice.id.desc())
     if status:
         query = query.where(Invoice.status == status)
-    invoices = list(db.scalars(query))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    invoices = list(
+        db.scalars(query.limit(limit).offset(offset))
+    )
+    has_more = offset + limit < total
     return templates.TemplateResponse(
         request=request,
         name="admin/invoices.html",
@@ -1101,6 +1125,73 @@ def invoice_list(
             "status_filter": status,
             "statuses": [item.value for item in InvoiceStatus],
             "active_nav": "invoices",
+            "limit": limit,
+            "offset": offset,
+            "total": int(total),
+            "has_more": has_more,
+            "next_offset": offset + limit,
+            "prev_offset": max(0, offset - limit),
+        },
+    )
+
+
+@router.get("/reconciliation")
+def reconciliation(
+    request: Request,
+    view_date: str = "",
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    report_date = None
+    if view_date:
+        try:
+            report_date = date.fromisoformat(view_date)
+        except ValueError:
+            report_date = date.today()
+    else:
+        report_date = date.today()
+
+    start = datetime(report_date.year, report_date.month, report_date.day, 0, 0, 0, tzinfo=timezone.utc)
+    end = datetime(report_date.year, report_date.month, report_date.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+
+    day_invoices = list(
+        db.scalars(
+            select(Invoice).where(
+                Invoice.created_at >= start, Invoice.created_at <= end
+            ).order_by(Invoice.id.desc())
+        )
+    )
+    day_ledger = list(
+        db.scalars(
+            select(LedgerEntry).where(
+                LedgerEntry.created_at >= start, LedgerEntry.created_at <= end
+            )
+        )
+    )
+    collected = sum(entry.amount_poisha for entry in day_ledger)
+
+    # Per-wallet breakdown for the day
+    wallet_totals: dict[str, int] = {}
+    for entry in day_ledger:
+        if entry.submission and entry.submission.payment_account:
+            provider = entry.submission.payment_account.provider
+            wallet_totals[provider] = wallet_totals.get(provider, 0) + entry.amount_poisha
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/reconciliation.html",
+        context={
+            "request": request,
+            "admin": admin,
+            "session": request.state.admin_session,
+            "report_date": report_date.isoformat(),
+            "day_invoices": day_invoices,
+            "day_ledger": day_ledger,
+            "collected_poisha": collected,
+            "collected_bdt": f"{collected / 100:.2f}",
+            "invoice_count": len(day_invoices),
+            "wallet_totals": wallet_totals,
+            "active_nav": "reconciliation",
         },
     )
 
@@ -1250,6 +1341,12 @@ def invoice_detail(
         .where(PaymentAccount.active.is_(True))
     )
 
+    balance_assessments = {
+        item.id: assess_submission_balance(db, item)
+        for item in submissions
+        if item.status in {SubmissionStatus.PENDING.value, SubmissionStatus.PENDING_REVIEW.value}
+    }
+
     return templates.TemplateResponse(
         request=request,
         name="admin/invoice_detail.html",
@@ -1259,6 +1356,7 @@ def invoice_detail(
             "session": request.state.admin_session,
             "invoice": invoice,
             "submissions": submissions,
+            "balance_assessments": balance_assessments,
             "sms_events": sms_events,
             "ledger_entries": ledger_entries,
             "active_account_count": active_account_count,
@@ -1367,6 +1465,9 @@ def review_queue(
             .order_by(PaymentSubmission.id.asc())
         )
     )
+    balance_assessments = {
+        item.id: assess_submission_balance(db, item) for item in submissions
+    }
     return templates.TemplateResponse(
         request=request,
         name="admin/reviews.html",
@@ -1375,6 +1476,7 @@ def review_queue(
             "admin": admin,
             "session": request.state.admin_session,
             "submissions": submissions,
+            "balance_assessments": balance_assessments,
             "active_nav": "reviews",
         },
     )
@@ -1394,6 +1496,7 @@ def approve_submission_action(
     request: Request,
     submission_id: int,
     note: str = Form(""),
+    sync_balance: str = Form(""),
     csrf_token: str = Form(""),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -1401,6 +1504,12 @@ def approve_submission_action(
     if not verify_csrf(request, csrf_token):
         raise HTTPException(status_code=400, detail="Invalid form token.")
     submission = _submission_for_review(db, submission_id)
+    sync_flag: bool | None = None
+    cleaned_sync = sync_balance.strip().lower()
+    if cleaned_sync == "true":
+        sync_flag = True
+    elif cleaned_sync == "false":
+        sync_flag = False
     try:
         approve_submission(
             db,
@@ -1408,6 +1517,7 @@ def approve_submission_action(
             actor=admin.email,
             note=note.strip() or None,
             ip=_client_ip(request),
+            sync_balance=sync_flag,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1531,6 +1641,52 @@ def toggle_balance_verify(
         target_type="app_setting",
         target_id=BALANCE_VERIFY_KEY,
         detail=f"balance_verify={value}",
+        ip=_client_ip(request),
+    )
+    db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@router.post("/settings/amount-tolerance")
+def update_amount_tolerance(
+    request: Request,
+    action: str = Form("set"),
+    amount: str = Form(""),
+    csrf_token: str = Form(""),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not verify_csrf(request, csrf_token):
+        raise HTTPException(status_code=400, detail="Invalid form token.")
+
+    current = amount_tolerance_poisha(db)
+    step = 100  # 1 BDT
+    cleaned_action = action.strip().lower()
+    if cleaned_action == "increase":
+        new_value = current + step
+    elif cleaned_action == "decrease":
+        new_value = max(0, current - step)
+    elif cleaned_action == "off":
+        new_value = 0
+    elif cleaned_action == "on":
+        new_value = 500
+    else:
+        try:
+            new_value = parse_balance_poisha(amount)
+        except ValueError as exc:
+            return RedirectResponse(
+                url=f"/admin?error={quote(str(exc))}",
+                status_code=303,
+            )
+
+    set_setting(db, AMOUNT_TOLERANCE_KEY, str(new_value))
+    record_audit(
+        db,
+        actor=admin.email,
+        action="settings.amount_tolerance",
+        target_type="app_setting",
+        target_id=AMOUNT_TOLERANCE_KEY,
+        detail=f"amount_tolerance_poisha={new_value}",
         ip=_client_ip(request),
     )
     db.commit()

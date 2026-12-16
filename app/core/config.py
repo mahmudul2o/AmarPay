@@ -15,7 +15,14 @@ class Settings(BaseSettings):
     base_url: str = "http://127.0.0.1:8000"
     auto_approve: bool = True
     balance_verify: bool = False
+    amount_tolerance_poisha: int = 500
     sms_max_age_minutes: int = 1440
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "AmarPay <noreply@localhost>"
+    admin_email: str | None = None
 
 
 @lru_cache

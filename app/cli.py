@@ -15,6 +15,7 @@ from app.models import AdminUser, Invoice, PaymentSubmission
 from app.models.enums import SubmissionStatus
 from app.services.invoices import (
     add_payment_account,
+    cancel_overdue_invoices,
     create_device,
     create_invoice,
     get_active_accounts,
@@ -168,6 +169,14 @@ def cmd_list_invoices(_: argparse.Namespace) -> None:
             )
 
 
+def cmd_cancel_overdue(_: argparse.Namespace) -> None:
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        cancelled = cancel_overdue_invoices(db)
+        db.commit()
+        print(f"Cancelled {cancelled} overdue invoice(s).")
+
+
 def cmd_create_admin(args: argparse.Namespace) -> None:
     Base.metadata.create_all(bind=engine)
     email = args.email.strip().lower()
@@ -303,6 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("list-invoices", help="List invoices")
     p.set_defaults(func=cmd_list_invoices)
+
+    p = sub.add_parser("cancel-overdue-invoices", help="Cancel overdue invoices")
+    p.set_defaults(func=cmd_cancel_overdue)
 
     return parser
 

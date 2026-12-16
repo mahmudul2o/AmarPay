@@ -17,6 +17,13 @@ from app.web.signup import router as signup_router
 BASE_DIR = Path(__file__).resolve().parent
 settings = get_settings()
 
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-XSS-Protection": "1; mode=block",
+}
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
@@ -31,6 +38,17 @@ def create_app() -> FastAPI:
     app.include_router(web_router)
     app.include_router(admin_router)
     app.include_router(signup_router)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers[name] = value
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     @app.exception_handler(AdminMfaRequired)
     def admin_mfa_required(request: Request, _exc: AdminMfaRequired):

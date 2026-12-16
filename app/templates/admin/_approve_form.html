@@ -1,0 +1,30 @@
+{% set assessment = balance_assessments.get(submission.id) if balance_assessments else None %}
+{% if assessment and assessment.needs_prompt %}
+  <div class="balance-warning">
+    <strong>Balance check:</strong> {{ assessment.reason }}
+  </div>
+{% endif %}
+<div class="review-actions">
+  <form method="post" action="/admin/submissions/{{ submission.id }}/approve"
+        class="approve-form"
+        {% if assessment and assessment.needs_prompt %}
+          data-needs-balance="1"
+          data-target-balance="{{ assessment.target_balance_poisha|bdt if assessment.target_balance_poisha is not none else '' }}"
+          data-keep-balance="{{ (assessment.previous_balance_poisha if (assessment.sms_balance_poisha is not none and assessment.current_balance_poisha == assessment.sms_balance_poisha and assessment.previous_balance_poisha is not none) else assessment.current_balance_poisha)|bdt }}"
+          data-reason="{{ assessment.reason }}"
+          onsubmit="return handleBalanceApprove(this);"
+        {% else %}
+          onsubmit="return confirm('Approve this payment and mark the invoice paid?');"
+        {% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="hidden" name="sync_balance" value="">
+    <input type="text" name="note" placeholder="Approval note (optional)" maxlength="500">
+    <button type="submit" class="primary-button inline">Approve payment</button>
+  </form>
+  <form method="post" action="/admin/submissions/{{ submission.id }}/reject"
+        onsubmit="return confirm('Reject this submission? The invoice returns to awaiting payment.');">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <input type="text" name="note" placeholder="Reason for rejection" maxlength="500">
+    <button type="submit" class="secondary-button">Reject</button>
+  </form>
+</div>

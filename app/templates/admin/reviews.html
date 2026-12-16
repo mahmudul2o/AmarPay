@@ -36,23 +36,11 @@
           <p class="panel-note review-reason">{{ submission.review_note }}</p>
         {% endif %}
 
-        <div class="review-actions">
-          <form method="post" action="/admin/submissions/{{ submission.id }}/approve"
-                onsubmit="return confirm('Approve this payment and mark the invoice paid?');">
-            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <input type="text" name="note" placeholder="Approval note (optional)" maxlength="500">
-            <button type="submit" class="primary-button inline">Approve payment</button>
-          </form>
-          <form method="post" action="/admin/submissions/{{ submission.id }}/reject"
-                onsubmit="return confirm('Reject this submission? The invoice returns to awaiting payment.');">
-            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-            <input type="text" name="note" placeholder="Reason for rejection" maxlength="500">
-            <button type="submit" class="secondary-button">Reject</button>
-          </form>
-        </div>
+        {% include "admin/_approve_form.html" %}
       </article>
     {% endfor %}
   </div>
+  {% include "admin/_balance_dialog.html" %}
 {% else %}
   <section class="panel">
     <p class="empty-note">Nothing is waiting for review. Exact matches are approved automatically when that switch is on.</p>

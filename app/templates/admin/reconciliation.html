@@ -1,0 +1,114 @@
+{% extends "admin/layout.html" %}
+{% block title %}Reconciliation · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Reconciliation</p>
+    <h1>Daily wallet reconciliation</h1>
+    <p>Collected payments and wallet activity for {{ report_date }}</p>
+  </div>
+  <div class="heading-aside">
+    <form method="get" class="date-pick">
+      <input type="date" name="date" value="{{ report_date }}">
+      <button class="primary-button inline" type="submit">View</button>
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="stat-row">
+    <div class="stat">
+      <div class="stat-value">{{ invoice_count }}</div>
+      <div class="stat-label">Invoices issued</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value">{{ collected_bdt }}</div>
+      <div class="stat-label">Collected today</div>
+    </div>
+  </div>
+</section>
+
+{% if wallet_totals %}
+<section class="panel">
+  <h2>By wallet</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Wallet</th>
+          <th class="num">Collected</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for provider, amount in wallet_totals.items() %}
+        <tr>
+          <td>{{ provider|status_label }}</td>
+          <td class="num">{{ amount|bdt }}</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td><strong>Total</strong></td>
+          <td class="num"><strong>{{ collected_bdt }}</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if day_invoices %}
+<section class="panel">
+  <h2>Invoices</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Invoice</th>
+          <th>Client</th>
+          <th class="num">Amount</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for invoice in day_invoices %}
+        <tr>
+          <td><a href="/admin/invoices/{{ invoice.id }}">{{ invoice.invoice_number }}</a></td>
+          <td>{{ invoice.client_name }}</td>
+          <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+          <td><span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if day_ledger %}
+<section class="panel">
+  <h2>Ledger entries</h2>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Invoice</th>
+          <th class="num">Amount</th>
+          <th>Description</th>
+          <th>Created</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in day_ledger %}
+        <tr>
+          <td>{{ entry.invoice.invoice_number if entry.invoice else '—' }}</td>
+          <td class="num">{{ entry.amount_poisha|bdt }}</td>
+          <td>{{ entry.description }}</td>
+          <td>{{ entry.created_at.strftime('%d %b %Y %H:%M') if entry.created_at else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -24,6 +24,7 @@ from app.models.enums import (
     SubmissionStatus,
 )
 from app.schemas.api import InvoiceCreateRequest
+from app.services.balances import assess_submission_balance
 from app.services.invoices import create_invoice, parse_amount
 from app.services.review import (
     approve_submission,
@@ -56,6 +57,7 @@ MANUAL_METHODS = {"cash", "bank", "wallet", "other"}
 
 class ReviewDecision(BaseModel):
     note: str | None = Field(default=None, max_length=500)
+    sync_balance: bool | None = None
 
 
 class ManualPayment(BaseModel):
@@ -132,6 +134,7 @@ def _evidence(
     difference = (
         submission.amount_poisha - invoice.amount_poisha if invoice is not None else None
     )
+    assessment = assess_submission_balance(db, submission)
     return {
         "sms_found": latest is not None,
         "sms": _event_item(latest) if latest else None,
@@ -148,6 +151,18 @@ def _evidence(
             or not latest.sender_number
             or not submission.sender_number
             else latest.sender_number == submission.sender_number
+        ),
+        "balance_mismatch": assessment.needs_prompt,
+        "balance_reason": assessment.reason,
+        "current_balance_bdt": (
+            f"{assessment.current_balance_poisha / 100:.2f}"
+            if assessment.current_balance_poisha is not None
+            else None
+        ),
+        "target_balance_bdt": (
+            f"{assessment.target_balance_poisha / 100:.2f}"
+            if assessment.target_balance_poisha is not None
+            else None
         ),
     }
 
@@ -287,11 +302,11 @@ def overview(
     invoices = list(db.scalars(invoice_query))
     more = False
     if len(invoices) == limit:
-        more = db.scalar(
+        more = (db.scalar(
             select(func.count())
             .select_from(Invoice)
             .where(Invoice.id < invoices[-1].id)
-        ) > 0
+        ) or 0) > 0
 
     unmatched = _unmatched_events(db, 10)
 
@@ -441,6 +456,7 @@ def create_invoice_from_phone(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     else:
+        assert payload.amount_poisha is not None
         amount_poisha = payload.amount_poisha
 
     invoice = create_invoice(
@@ -475,6 +491,7 @@ def _decision(
     *,
     approve: bool,
     note: str | None,
+    sync_balance: bool | None = None,
 ) -> dict:
     submission = db.get(PaymentSubmission, submission_id)
     if submission is None:
@@ -483,7 +500,9 @@ def _decision(
     actor = f"device:{device.name}"[:255]
     try:
         if approve:
-            approve_submission(db, submission, actor=actor, note=note)
+            approve_submission(
+                db, submission, actor=actor, note=note, sync_balance=sync_balance
+            )
         else:
             reject_submission(db, submission, actor=actor, note=note)
         db.commit()
@@ -514,6 +533,7 @@ def approve_review(
         submission_id,
         approve=True,
         note=payload.note if payload else None,
+        sync_balance=payload.sync_balance if payload else None,
     )
 
 

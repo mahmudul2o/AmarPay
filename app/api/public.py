@@ -95,6 +95,7 @@ def create_invoice_endpoint(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     else:
+        assert payload.amount_poisha is not None
         amount_poisha = payload.amount_poisha
 
     external_id = payload.external_id.strip() if payload.external_id else None

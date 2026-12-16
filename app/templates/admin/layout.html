@@ -11,6 +11,7 @@
     <a class="admin-nav-link {% if active_nav == 'sms' %}is-active{% endif %}" href="/admin/sms">SMS events</a>
     <a class="admin-nav-link {% if active_nav == 'audit' %}is-active{% endif %}" href="/admin/audit">Audit</a>
     <a class="admin-nav-link {% if active_nav == 'security' %}is-active{% endif %}" href="/admin/security">Security</a>
+    <a class="admin-nav-link {% if active_nav == 'reconciliation' %}is-active{% endif %}" href="/admin/reconciliation">Reconciliation</a>
     <form method="post" action="/admin/logout" class="admin-signout">
       <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
       <button type="submit" class="link-button">Sign out</button>

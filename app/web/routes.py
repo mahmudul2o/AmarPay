@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import date
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -24,6 +25,26 @@ from app.services.matching import match_submission
 from app.web.templating import templates
 
 router = APIRouter(tags=["web"])
+
+PAYMENT_RATE_LIMIT = 10
+PAYMENT_RATE_WINDOW = 60
+_payment_attempts: dict[str, list[float]] = {}
+
+
+def _payment_rate_limited(client_ip: str | None) -> bool:
+    if not client_ip:
+        return False
+    now = time.time()
+    key = f"pay:{client_ip}"
+    stamps = [
+        s for s in _payment_attempts.get(key, []) if now - s < PAYMENT_RATE_WINDOW
+    ]
+    _payment_attempts[key] = stamps
+    if len(stamps) >= PAYMENT_RATE_LIMIT:
+        return True
+    stamps.append(now)
+    _payment_attempts[key] = stamps
+    return False
 
 
 def _render_not_found(request: Request):
@@ -167,6 +188,13 @@ def submit_payment(
     transaction_id: str = Form(...),
     db: Session = Depends(get_db),
 ):
+    client_ip = request.client.host if request.client else None
+    if _payment_rate_limited(client_ip):
+        return JSONResponse(
+            {"detail": "Too many payment attempts. Please try again later."},
+            status_code=429,
+        )
+
     invoice = get_invoice_by_token(db, token)
     if invoice is None:
         return _render_not_found(request)

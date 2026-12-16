@@ -23,7 +23,7 @@ def parse_amount(value: str) -> int:
         ) from exc
     if not amount.is_finite() or amount <= 0:
         raise ValueError("The amount must be greater than zero.")
-    if amount.as_tuple().exponent < -2:
+    if amount.as_tuple().exponent < -2:  # type: ignore[operator]
         raise ValueError("The amount can have at most two decimal places.")
     return int((amount * 100).quantize(Decimal(1)))
 
@@ -134,3 +134,29 @@ def get_latest_submission(db: Session, invoice_id: int) -> PaymentSubmission | N
         .order_by(PaymentSubmission.id.desc())
         .limit(1)
     )
+
+
+def cancel_overdue_invoices(db: Session) -> int:
+    """Cancel invoices past their due date that are still awaiting payment.
+
+    Returns the number of invoices cancelled.
+    """
+    overdue = list(
+        db.scalars(
+            select(Invoice).where(
+                Invoice.due_date < date.today(),
+                Invoice.status.in_(
+                    [
+                        InvoiceStatus.AWAITING_PAYMENT.value,
+                        InvoiceStatus.PAYMENT_SUBMITTED.value,
+                        InvoiceStatus.PENDING_REVIEW.value,
+                        InvoiceStatus.OVERDUE.value,
+                    ]
+                ),
+            )
+        )
+    )
+    for invoice in overdue:
+        invoice.status = InvoiceStatus.CANCELLED.value
+    db.flush()
+    return len(overdue)

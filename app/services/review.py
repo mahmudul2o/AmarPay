@@ -7,6 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditLog, Invoice, LedgerEntry, PaymentSubmission, SmsEvent
 from app.models.enums import InvoiceStatus, SubmissionStatus
+from app.services.balances import (
+    _as_utc,
+    assess_submission_balance,
+    format_poisha,
+    set_account_balance,
+)
 
 
 def record_audit(
@@ -38,6 +44,7 @@ def approve_submission(
     actor: str,
     note: str | None = None,
     ip: str | None = None,
+    sync_balance: bool | None = None,
 ) -> None:
     invoice = db.get(Invoice, submission.invoice_id)
     if invoice is None:
@@ -70,9 +77,32 @@ def approve_submission(
             )
         )
 
+    balance_detail = ""
+    if sync_balance is not None and submission.payment_account is not None:
+        account = submission.payment_account
+        assessment = assess_submission_balance(db, submission)
+        if sync_balance and assessment.target_balance_poisha is not None:
+            set_account_balance(db, account, assessment.target_balance_poisha)
+            balance_detail = f" · balance matched to {format_poisha(account.last_balance_poisha)}"
+        elif not sync_balance and assessment.sms_event is not None:
+            sms = assessment.sms_event
+            if (
+                sms.balance_poisha is not None
+                and sms.balance_before_poisha is not None
+                and account.last_balance_poisha == sms.balance_poisha
+                and account.last_balance_at is not None
+                and _as_utc(account.last_balance_at) == _as_utc(sms.received_at)
+            ):
+                set_account_balance(db, account, sms.balance_before_poisha)
+                balance_detail = (
+                    f" · balance kept at {format_poisha(account.last_balance_poisha)}"
+                )
+
     submission.status = SubmissionStatus.APPROVED.value
     submission.reviewed_at = datetime.now(timezone.utc)
-    submission.review_note = note or "Approved manually by the owner."
+    submission.review_note = (note or "Approved manually by the owner.") + (
+        f" ({balance_detail.lstrip(' ·')})" if balance_detail else ""
+    )
     invoice.status = InvoiceStatus.PAID.value
 
     record_audit(
@@ -81,7 +111,7 @@ def approve_submission(
         action="submission.approved",
         target_type="payment_submission",
         target_id=submission.id,
-        detail=f"{invoice.invoice_number} · {submission.transaction_id} · {invoice.amount_poisha} poisha",
+        detail=f"{invoice.invoice_number} · {submission.transaction_id} · {invoice.amount_poisha} poisha{balance_detail}",
         ip=ip,
     )
     db.flush()

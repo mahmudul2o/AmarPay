@@ -96,7 +96,7 @@ def _amount_to_poisha(raw: str) -> int:
 
     if amount <= 0:
         raise ValueError("The wallet message amount is not positive.")
-    if amount.as_tuple().exponent < -2:
+    if amount.as_tuple().exponent < -2:  # type: ignore[operator]
         raise ValueError("The wallet message amount has more than two decimal places.")
     return int((amount * 100).quantize(Decimal(1)))
 
@@ -112,7 +112,7 @@ def _balance_to_poisha(raw: str) -> int:
 
     if balance < 0:
         raise ValueError("The wallet balance cannot be negative.")
-    if balance.as_tuple().exponent < -2:
+    if balance.as_tuple().exponent < -2:  # type: ignore[operator]
         raise ValueError("The wallet balance has more than two decimal places.")
     return int((balance * 100).quantize(Decimal(1)))
 

@@ -137,24 +137,12 @@
           {% if submission.review_note %}<p class="panel-note">{{ submission.review_note }}</p>{% endif %}
 
           {% if submission.status in ['pending', 'pending_review'] %}
-            <div class="review-actions">
-              <form method="post" action="/admin/submissions/{{ submission.id }}/approve"
-                    onsubmit="return confirm('Approve this payment and mark the invoice paid?');">
-                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                <input type="text" name="note" placeholder="Approval note (optional)" maxlength="500">
-                <button type="submit" class="primary-button inline">Approve payment</button>
-              </form>
-              <form method="post" action="/admin/submissions/{{ submission.id }}/reject"
-                    onsubmit="return confirm('Reject this submission? The invoice returns to awaiting payment.');">
-                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
-                <input type="text" name="note" placeholder="Reason for rejection" maxlength="500">
-                <button type="submit" class="secondary-button">Reject</button>
-              </form>
-            </div>
+            {% include "admin/_approve_form.html" %}
           {% endif %}
         </article>
       {% endfor %}
     </div>
+    {% include "admin/_balance_dialog.html" %}
   {% else %}
     <p class="empty-note">The customer has not submitted a transaction ID yet.</p>
   {% endif %}

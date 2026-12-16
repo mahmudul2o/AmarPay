@@ -13,12 +13,14 @@ from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from app.main import app
 from app.services.invoices import add_payment_account, create_device, create_invoice
+from app.web.routes import _payment_attempts
 
 
 @pytest.fixture(autouse=True)
 def reset_database():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    _payment_attempts.clear()
     yield
 
 
