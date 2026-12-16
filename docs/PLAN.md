@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app (invoices and phone-side decisions) configured; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
+**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app configured; QR pairing, background sync, balance verification, and TOTP MFA implemented in the working tree; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
 **Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -123,7 +123,7 @@ Use a **modular monolith**. No microservices, no message broker for the first ve
 | Validation / settings | Pydantic v2 + pydantic-settings |
 | Admin/public UI | Jinja2 + HTMX + custom CSS |
 | Android app | Kotlin + Jetpack Compose + WorkManager + HttpURLConnection |
-| Auth | Argon2, server-side admin sessions (MFA planned) |
+| Auth | Argon2, server-side admin sessions, optional TOTP MFA + recovery codes |
 | Background work | WorkManager on the phone; MySQL-backed outbox planned for the server |
 | Tests | pytest + httpx; JUnit for Android (browser E2E planned) |
 | Local environment | Direct MySQL install (no Docker) |
@@ -162,7 +162,7 @@ All amounts are integer **poisha** (`BIGINT`), currency `BDT`. Never floating po
 - `admin_users` — email, password hash, MFA secret, active flag.
 - `admin_sessions` — hashed session token, CSRF token, expiry, IP/user agent, revoked flag.
 - `devices` — device name, platform, public device ID, token hash, status, last seen, registered by.
-- `device_registration_codes` — one-time codes for pairing the Android app (planned).
+- `device_registration_codes` — one-time, expiring codes for pairing the Android app (future hardening; the current QR carries the device token directly and is shown once).
 - `clients` — optional reusable client details (planned).
 - `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes.
 - `payment_accounts` — wallet provider, label, account number, account holder, account type, instructions, optional QR image, active flag, sort order.
@@ -257,7 +257,7 @@ If the SMS arrives first, it is stored as unmatched and matched later when the c
 - TLS only; certificate pinning is optional but recommended.
 - Message hashes and unique constraints prevent replay/duplicate processing.
 - Raw SMS retention is short and encrypted; parsed fields are the long-term record. Do not log full messages.
-- Admin access: HTTP-only server-side sessions, CSRF tokens on every admin form, login rate limiting, and 12-hour session expiry. MFA is planned before live use.
+- Admin access: HTTP-only server-side sessions, CSRF tokens on every admin form, login rate limiting, 12-hour session expiry, and optional TOTP MFA with one-time recovery codes (`/admin/security`).
 - Public invoice links use random tokens, not sequential IDs.
 - Wallet account numbers are personal data: mask in logs, never commit real values.
 - Auto-approval kill switch (database-backed, audited) and per-device pause.
@@ -300,7 +300,7 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 - [x] Scaffold FastAPI, SQLAlchemy, Alembic, settings, health check, CI.
 - [x] Initial schema migration written (apply it to MySQL once credentials exist).
-- [x] Admin bootstrap, login, server-side sessions, CSRF; MFA pending.
+- [x] Admin bootstrap, login, server-side sessions, CSRF, and optional TOTP MFA with recovery codes.
 - [x] Base admin layout and dashboard shell.
 - **Exit:** backend runs locally; admin login works; CI green.
 
@@ -337,9 +337,9 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 - [ ] Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
 - [ ] Daily reconciliation report.
-- [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override).
+- [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override) and opt-in wallet balance delta verification (`BALANCE_VERIFY` / dashboard toggle).
 - [x] Scoped API keys and a server-to-server API for invoices and device provisioning.
-- [x] Companion app home screen with totals, invoice list, and manual approve/reject.
+- [x] Companion app home screen with today's summary, SMS evidence, unmatched SMS alerts, invoice filtering/detail, and manual/offline decisions.
 - [ ] Small live pilot with one client and a low amount.
 - **Exit:** live checklist signed off; rollback documented.
 
@@ -370,6 +370,6 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 2. Create one small invoice in `/admin/invoices/new` and make a small self-payment to verify real SMS forwarding, matching, and approval.
 3. Collect Rocket and Upay samples, then add parser fixtures and tests.
 4. Add owner notifications and the daily reconciliation report.
-5. Add admin MFA and rate limiting/abuse protection on public invoice and API endpoints.
+5. Add rate limiting/abuse protection on public invoice and API endpoints.
 6. Connect the main website to the API and test one live order end to end.
 7. Make the GitHub repository private before adding real account details.

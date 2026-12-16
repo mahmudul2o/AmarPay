@@ -164,9 +164,15 @@ Authorization: Bearer amp_…   (devices:write)
     "last_seen_at": null
   },
   "token": "…shown once…",
+  "pairing_uri": "amarpay://pair?server=https%3A%2F%2Fpay.example.com&token=…",
   "message": "Store this token in the companion app. It is shown only once."
 }
 ```
+
+`pairing_uri` is what the dashboard renders as a QR code. In the app, scan it,
+paste it, or open it as a deep link and the server URL plus device token are
+filled in automatically. Manual entry of both values is still supported in the
+app's Settings screen.
 
 `GET /api/v1/devices` lists phones (id, status, last seen). Revoke with:
 
@@ -174,7 +180,10 @@ Authorization: Bearer amp_…   (devices:write)
 POST /api/v1/devices/{device_id}/revoke
 ```
 
-A revoked device can no longer upload SMS.
+A revoked device can no longer upload SMS. From `/admin/devices` you can also
+press **Pair again** for an active phone: this rotates its token and shows a new
+QR code, which is the right move after reinstalling the app. The previous token
+stops working immediately.
 
 ### Upload path
 
@@ -196,18 +205,23 @@ and may mark the invoice `paid`.
 
 ### Companion app endpoints
 
-The same device token reads the owner's dashboard and records manual decisions.
-These routes exist only for the Android app; they are not part of the website
-integration.
+The same device token reads the owner's dashboard, invoice details, and SMS
+evidence, and records manual review or offline payment decisions. These routes
+exist only for the Android app; they are not part of the website integration.
 
 ```http
-GET  /api/v1/app/overview                          (device token)
-POST /api/v1/app/reviews/{submission_id}/approve   (device token)
-POST /api/v1/app/reviews/{submission_id}/reject    (device token)
+GET  /api/v1/app/overview?status=all|open|paid&limit=50&before_id=…  (device token)
+POST /api/v1/app/invoices                                            (device token)
+GET  /api/v1/app/invoices/{invoice_number}                           (device token)
+POST /api/v1/app/invoices/{invoice_number}/manual-payment            (device token)
+POST /api/v1/app/reviews/{submission_id}/approve                     (device token)
+POST /api/v1/app/reviews/{submission_id}/reject                      (device token)
 ```
 
-`overview` returns the totals, up to 50 invoices, and up to 50 submissions waiting
-for a decision:
+`overview` returns the totals, today's summary, up to 50 invoices (cursor-paged
+via `before_id` / `has_more` / `next_before_id`), unmatched wallet SMS events,
+and up to 50 submissions waiting for a decision (including server-side `evidence`
+and SMS balance fields):
 
 ```json
 {
@@ -215,6 +229,12 @@ for a decision:
   "counts": { "awaiting_payment": 2, "paid": 18 },
   "outstanding_poisha": 351000,
   "outstanding_bdt": "3510.00",
+  "summary": {
+    "collected_today_poisha": 150000,
+    "collected_today_bdt": "1500.00",
+    "awaiting_count": 2,
+    "unmatched_count": 1
+  },
   "reviews": [
     {
       "submission_id": 12,
@@ -228,9 +248,20 @@ for a decision:
       "sender_number": "01812345678",
       "transaction_id": "8N7A2K9QX1",
       "review_note": "SMS arrival not seen yet for this transaction.",
-      "submitted_at": "2026-12-16T11:58:00+00:00"
+      "submitted_at": "2026-12-16T11:58:00+00:00",
+      "evidence": {
+        "sms_found": false,
+        "sms": null,
+        "sms_count": 0,
+        "submitted_amount_poisha": 75050,
+        "invoice_amount_poisha": 75050,
+        "amount_difference_poisha": 0,
+        "amount_difference_bdt": null,
+        "sender_matches": null
+      }
     }
   ],
+  "unmatched": [],
   "invoices": [
     {
       "invoice_number": "INV-20261216-5621E7",
@@ -243,9 +274,18 @@ for a decision:
       "updated_at": "2026-12-16T12:00:00+00:00",
       "pay_url": "https://pay.example.com/i/qCuYzfI9…"
     }
-  ]
+  ],
+  "has_more": false,
+  "next_before_id": null
 }
 ```
+
+`GET /api/v1/app/invoices/{invoice_number}` returns the full invoice, its
+submissions, manual payments, and matching/linked `sms_events`.
+`POST /api/v1/app/invoices/{invoice_number}/manual-payment` settles an unpaid
+invoice from the phone (`method`: `cash`, `bank`, `wallet`, or `other`, with
+optional `reference` and `note`) and links any matching unmatched `SmsEvent` when
+a TrxID `reference` is provided.
 
 Approving or rejecting takes an optional note and returns the new statuses:
 

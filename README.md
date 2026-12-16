@@ -41,7 +41,7 @@ Implemented:
 - Duplicate SMS and transaction-ID protection.
 - Append-only ledger entry for an approved payment.
 - Local CLI for demo data, devices, wallets, and invoices.
-- Owner admin app with session login, dashboard, invoice creation, invoice list/detail, wallet management, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
+- Owner admin app with session login, optional TOTP MFA with recovery codes (`/admin/security`), dashboard, invoice creation, invoice list/detail, wallet management (including last observed balance), manual review, SMS evidence, audit log, persisted auto-approval kill switch, and opt-in wallet balance delta verification.
 - Manual payment recording and printable customer receipts.
 - Scoped API keys and a server-to-server HTTP API for creating invoices, reading status, and provisioning devices.
 - Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, manual payments, receipts, API keys, and the kill switch.
@@ -62,7 +62,7 @@ Open <http://127.0.0.1:8000/admin>. The dashboard shows outstanding and collecte
 - Manual approval is the only way to clear a review item. The phone can send that approval, and the audit log records which device did it.
 - Turning auto-approval off keeps exact matches in the review queue instead of paying them automatically.
 
-MFA is not implemented yet; keep the admin behind HTTPS and a private network before real use.
+Optional TOTP two-factor authentication (with one-time recovery codes) can be enabled from `/admin/security`; keep the admin behind HTTPS and a private network before real use.
 
 Change the admin password at any time; this also revokes existing sessions:
 
@@ -77,7 +77,7 @@ AmarPay can live on its own domain and serve your main website:
 - Create a scoped key at `/admin/api-keys/new`. It is shown once.
 - The website calls `POST /api/v1/invoices` from its server and shows the returned `pay_url`.
 - It polls `GET /api/v1/invoices/{external_id}` until the status is `paid`.
-- It provisions phones with `POST /api/v1/devices`, which returns a device token for the app.
+- It provisions phones with `POST /api/v1/devices`, which returns a device token plus an `amarpay://pair` QR payload for the app.
 
 The phone never receives the API key. Its device token can upload SMS, read the
 owner's invoices, and record an approve or reject decision. See
@@ -87,8 +87,9 @@ owner's invoices, and record an approve or reject decision. See
 
 Implemented in [`android/`](android/):
 
-- Kotlin + Jetpack Compose UI. The home screen shows outstanding totals, the invoices, and any payment waiting for the owner's decision; connection, SMS access, and the upload queue live behind the gear icon.
+- Kotlin + Jetpack Compose UI. The home screen shows outstanding totals, today's collected amount, review cards with SMS verification evidence, unmatched wallet SMS alerts, and filterable/paginated invoices with detail and manual offline payment support; connection, SMS access, and the upload queue live behind the gear icon.
 - Approve or reject a queued payment from the phone, with a confirmation step and an audited `device:<name>` actor.
+- QR pairing: `/admin/devices` renders a scannable code, and the app can scan it, paste the pairing link, or open an `amarpay://pair` deep link. Manual server URL + device token entry is still available under **Manual setup**.
 - Runtime SMS permission flow for Android 11+ (`minSdk 30`).
 - Allowlisted sender filtering on the phone (`bkash, nagad, rocket, upay` by default, editable).
 - Durable on-device queue; unrelated SMS is never queued or uploaded.
@@ -103,11 +104,11 @@ after a confirmation dialog, so every decision is recorded in the audit log.
 
 ### Verified so far
 
-- Backend test suite passes (67 tests, SQLite); Ruff and the CI migration check pass.
+- Backend test suite passes (109 tests, SQLite); Ruff and the CI migration check pass.
 - MySQL 8/9 schema migrated, admin login tested over HTTP, and the live server runs on `http://127.0.0.1:8000` from `.env` credentials.
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
 - Admin UI smoke test: login, dashboard, invoice creation, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
-- Android unit tests (4) and `lintDebug` pass; the debug APK builds.
+- Android unit tests (13) and `lintDebug` pass; the debug APK builds.
 - Emulator end-to-end test on Android 37: a simulated `bKash` SMS was queued by the app, uploaded over `adb reverse`, matched by the backend, and the invoice was auto-approved.
 - Physical Xiaomi/Android 14 phone has the app installed with a server URL, a registered device token, SMS permission, and auto-upload enabled; `adb reverse` forwards it to the local server.
 
@@ -125,13 +126,12 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Current limitations
 
-- No receipts, notifications, or daily reconciliation yet.
-- Admin MFA is not implemented; the public invoice submission form has no rate limiting yet.
+- No daily reconciliation report yet.
+- The public invoice submission form has no rate limiting yet.
 - Real SMS fixtures exist for bKash (received/fee/balance wording) and Nagad (labelled Amount/Sender/Ref/TxnID format); Rocket and Upay samples are still needed.
 - The app allows cleartext HTTP for local testing over `adb reverse`. Use HTTPS before forwarding real SMS away from this machine.
-- The device token is stored in app-private storage; Android Keystore encryption is a hardening item.
+- The device token is encrypted with an Android Keystore key, but the phone itself is still the weakest link: anyone who unlocks it can approve payments.
 - SMS approval is a signal, not proof. Keep daily wallet reconciliation.
-- Wallet accounts and invoices can be managed from the dashboard (add, edit, pause) or with the CLI.
 
 ## Local development
 

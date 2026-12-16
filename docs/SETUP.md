@@ -113,7 +113,7 @@ To create an invoice, open <http://127.0.0.1:8000/admin/invoices/new> or use the
 .venv/bin/python -m app.cli list-invoices
 ```
 
-The device token is printed once and stored hashed on the server. Put it in the Android app; do not commit it.
+The device token is printed once and stored hashed on the server. The command also prints an `amarpay://pair` link and a terminal QR code. Scan or paste it in the Android app; do not commit it.
 
 ---
 
@@ -168,7 +168,16 @@ Over USB, `adb reverse` is the simplest and does not expose the server to the LA
 adb reverse tcp:8000 tcp:8000
 ```
 
-Then set the server URL in the app to `http://127.0.0.1:8000`.
+Then connect the app in one of two ways:
+
+**QR pairing (recommended).** Open <http://127.0.0.1:8000/admin/devices>, enter a phone
+name and the server URL `http://127.0.0.1:8000`, and press **Generate QR code**. In the
+app press **Scan pairing QR** and point the camera at the code. You can also paste the
+pairing link into the app, or open it as a deep link. The server URL and device token are
+filled in automatically.
+
+**Manual setup.** In the app's Settings screen open **Manual setup** and type the server
+URL `http://127.0.0.1:8000` and a device token from `create-device` or the dashboard.
 
 `adb reverse` is per-connection: run it again after unplugging the phone or restarting the computer.
 
@@ -176,7 +185,7 @@ Without `adb reverse`, use the laptop's LAN address, for example `http://192.168
 
 ### 4. Configure and test
 
-1. Paste the server URL and the device token.
+1. Pair with a QR code, or paste the server URL and device token.
 2. Press **Test connection**.
 3. Press **Allow SMS access** and grant receive/read SMS.
 4. Keep the default allowlist (`bkash, nagad, rocket, upay`) or add the short codes your wallet uses.
@@ -193,7 +202,7 @@ The **Scan recent SMS** button imports older allowlisted wallet messages. **Uplo
 - On phones with aggressive battery management, disable battery optimization for this app so background uploads are not delayed.
 - Do not install the app on a phone shared with other people.
 - Cleartext HTTP is currently allowed for local testing. Before real use, put the server behind HTTPS and use an `https://` URL.
-- The token is stored in app-private storage. Android Keystore encryption is a planned hardening item.
+- The device token and queued SMS are encrypted with an Android Keystore key.
 
 ---
 

@@ -24,15 +24,17 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-15 | App distribution | Open | Personal sideloaded APK or Play Store (SMS permission restrictions may prevent approval). |
 | 2026-12-15 | Repository visibility | Deferred | Owner will make it private later. Until then, no secrets, real wallet numbers, SMS samples, or customer data in Git. |
 | 2026-12-16 | Android networking | Confirmed | Built-in `HttpURLConnection` + `org.json`; no OkHttp/Retrofit dependency for a single endpoint. |
-| 2026-12-16 | Android storage | Confirmed | SharedPreferences for configuration and a JSON file queue in app-private storage. Keystore encryption is a hardening item. |
+| 2026-12-16 | Android storage | Confirmed | SharedPreferences for configuration and a JSON file queue in app-private storage, both encrypted with an Android Keystore AES-GCM key. |
 | 2026-12-16 | Android toolchain | Confirmed | AGP 9.5.3, Gradle 9.6.0, Kotlin 2.2.10, compile SDK 37, minSdk 30. |
 | 2026-12-16 | Local HTTP during setup | Temporary | Cleartext HTTP is allowed for LAN / `adb reverse` testing. Real use must switch to HTTPS. |
 | 2026-12-16 | Parser status | Partial | Real bKash (fee/balance wording) and Nagad (labelled Amount/Sender/TxnID) formats pass with fake fixtures; Rocket/Upay pending. |
-| 2026-12-16 | Admin authentication | Confirmed | Argon2 password hashes, server-side sessions in MySQL, HTTP-only cookie, CSRF token per session, 12-hour expiry, five-failure lockout for 15 minutes. MFA still planned. |
+| 2026-12-16 | Admin authentication | Confirmed | Argon2 password hashes, server-side sessions in MySQL, HTTP-only cookie, CSRF token per session, 12-hour expiry, five-failure lockout for 15 minutes, and optional TOTP MFA (`/admin/security`) with 10 single-use recovery codes and MFA lockout. |
 | 2026-12-16 | Auto-approval kill switch | Confirmed | Environment default plus an audited database override editable from `/admin`; takes effect on the next SMS without a restart. |
 | 2026-12-15 | Product name | Open | Confirm rights to use “AmarPay”; otherwise rename before public launch. |
 | 2026-12-16 | Integration API | Confirmed | Server-to-server API keys with scopes (`invoices:read`, `invoices:write`, `devices:read`, `devices:write`). Keys are shown once and stored hashed. |
 | 2026-12-16 | Device provisioning | Confirmed | The main website registers phones through the API and receives a device token. The phone never holds an API key; the token can only upload SMS. |
 | 2026-12-16 | Hosting split | Confirmed | AmarPay runs on its own domain; the main website integrates over HTTPS using an API key. `BASE_URL` must point at that domain. |
+| 2026-12-16 | Phone pairing | Confirmed | The dashboard renders an `amarpay://pair?server=…&token=…` QR code. The app can scan it, paste the link, or open it as a deep link; manual server URL + device token entry stays available. Re-pairing rotates the token. |
 | 2026-12-16 | Phone-side approval | Confirmed | The companion app may approve or reject a queued payment through `POST /api/v1/app/reviews/{id}/approve|reject` using its device token. The app adds a confirmation dialog, and the audit log records `device:<name>`. The backend still owns the ledger and the state change. |
-| 2026-12-16 | App information architecture | Confirmed | The home screen is the invoice list with totals and the decision queue. Connection, SMS access, allowlist, and upload queue moved into a settings screen opened from the top bar. |
+| 2026-12-16 | App information architecture | Confirmed | The home screen shows today's summary, review cards with SMS evidence, unmatched SMS alerts, and filterable/paginated invoices with detail and manual payment screens. Connection, SMS access, allowlist, and upload queue live in Settings. |
+| 2026-12-16 | Wallet balance verification | Confirmed | Wallet SMS balances are captured on ingest (`balance_poisha`, `balance_before_poisha`, `PaymentAccount.last_balance_poisha`). Opt-in `balance_verify` setting requires the wallet balance to move by the exact invoice amount before auto-approval. |
