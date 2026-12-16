@@ -140,11 +140,18 @@ The app also runs against SQLite for local tests (`DATABASE_URL=sqlite:///./amar
 
 No Docker, Redis, or Node.js is required.
 
+## Deployment
+
+cPanel runs Python through Passenger (WSGI), so `passenger_wsgi.py` wraps the
+FastAPI app with `a2wsgi`. See [docs/DEPLOY_CPANEL.md](docs/DEPLOY_CPANEL.md)
+for the subdomain, MySQL, dependency, migration, and phone steps.
+
 ## Documents
 
 - [Roadmap and architecture plan](docs/PLAN.md) — draft for discussion; open decisions are listed there.
 - [Decision log](docs/DECISIONS.md) — confirmed and pending project decisions.
 - [Local setup](docs/SETUP.md) — required tools, MySQL setup, and Android Studio notes.
+- [cPanel deployment](docs/DEPLOY_CPANEL.md) — Passenger entry point, MySQL, migrations, and phone configuration.
 
 ## Collaboration workflow
 
