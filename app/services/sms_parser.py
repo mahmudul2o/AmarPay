@@ -24,7 +24,16 @@ AMOUNT_AFTER_RE = re.compile(
     r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:tk\.?|bdt|৳)",
     re.IGNORECASE,
 )
-PHONE_RE = re.compile(r"(?:\+?88)?01[3-9]\d{8}")
+AMOUNT_LABEL_RE = re.compile(
+    r"\b(?:amount|received\s+amount|credit\s+amount)\s*[:\-]\s*"
+    r"(?:tk\.?|bdt|৳)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)",
+    re.IGNORECASE,
+)
+PHONE_RE = re.compile(r"(?:\+?88[\-\s]?)?01[3-9](?:[\-\s]?\d){8}")
+SENDER_LABEL_RE = re.compile(
+    r"\bsender(?:\s+number)?\s*[:\-]\s*((?:\+?88[\-\s]?)?01[3-9](?:[\-\s]?\d){8})",
+    re.IGNORECASE,
+)
 INCOMING_RE = re.compile(
     r"\b(received|credited|deposited|you have got|money received)\b", re.IGNORECASE
 )
@@ -67,7 +76,9 @@ def _normalise_phone(value: str | None) -> str | None:
     digits = re.sub(r"\D", "", value)
     if digits.startswith("88") and len(digits) == 13:
         digits = digits[2:]
-    return digits or None
+    if len(digits) == 11 and re.fullmatch(r"01[3-9]\d{8}", digits):
+        return digits
+    return None
 
 
 def _amount_to_poisha(raw: str) -> int:
@@ -104,7 +115,9 @@ def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) ->
     trx_match = TRX_RE.search(body)
     transaction_id = trx_match.group(1).upper() if trx_match else None
 
-    amount_match = AMOUNT_RE.search(body) or AMOUNT_AFTER_RE.search(body)
+    amount_match = (
+        AMOUNT_LABEL_RE.search(body) or AMOUNT_RE.search(body) or AMOUNT_AFTER_RE.search(body)
+    )
     amount_poisha = None
     amount_error = None
     if amount_match:
@@ -115,10 +128,26 @@ def parse_sms(sender_id: str, message: str, provider_hint: str | None = None) ->
     else:
         amount_error = "Could not find an amount in the wallet message."
 
-    phone_match = PHONE_RE.search(body)
-    sender_number = _normalise_phone(phone_match.group(0) if phone_match else None)
+    sender_match = SENDER_LABEL_RE.search(body)
+    if sender_match:
+        sender_number = _normalise_phone(sender_match.group(1))
+    else:
+        phone_match = PHONE_RE.search(body)
+        sender_number = _normalise_phone(phone_match.group(0) if phone_match else None)
 
-    is_incoming = bool(INCOMING_RE.search(body)) and not bool(OUTGOING_RE.search(body))
+    is_outgoing = bool(OUTGOING_RE.search(body))
+    is_incoming = bool(INCOMING_RE.search(body)) and not is_outgoing
+
+    # Some wallets use a labelled credit receipt ("Amount:", "Sender:", "TxnID:")
+    # without the words "received" or "credited".
+    if (
+        not is_incoming
+        and not is_outgoing
+        and sender_match
+        and AMOUNT_LABEL_RE.search(body)
+        and trx_match
+    ):
+        is_incoming = True
 
     error = amount_error
     if not transaction_id:
