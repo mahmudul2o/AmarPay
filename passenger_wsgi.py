@@ -9,8 +9,8 @@ On cPanel, leave this file in the application root and set the startup
 file to ``passenger_wsgi.py`` with entry point ``application``.
 """
 
-from a2wsgi import WSGIMiddleware
+from a2wsgi import ASGIMiddleware
 
 from app.main import app as fastapi_app
 
-application = WSGIMiddleware(fastapi_app)
+application = ASGIMiddleware(fastapi_app)
