@@ -43,8 +43,38 @@
         </button>
       </form>
     </div>
+
+    <div class="switch-card {% if amount_tolerance_poisha > 0 %}switch-on{% else %}switch-off{% endif %}">
+      <span class="switch-label">Near-miss review window</span>
+      <strong>
+        {% if amount_tolerance_poisha %}{{ '%.2f'|format(amount_tolerance_poisha / 100) }} BDT{% else %}Off{% endif %}
+      </strong>
+      <span class="switch-note">
+        A wallet SMS within this difference goes to your review instead of being ignored.
+        It never approves a different amount automatically.
+        ({{ amount_tolerance_source }} setting)
+      </span>
+      <form method="post" action="/admin/settings/amount-tolerance" class="tolerance-form">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <input type="hidden" name="action" value="set">
+        <input type="number" name="amount" min="0" step="0.01"
+               value="{{ '%.2f'|format(amount_tolerance_poisha / 100) }}"
+               aria-label="Review window in BDT">
+        <button type="submit" class="secondary-button">Set</button>
+      </form>
+      {% if amount_tolerance_poisha %}
+        <form method="post" action="/admin/settings/amount-tolerance">
+          <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+          <input type="hidden" name="action" value="off">
+          <button type="submit" class="link-button">Turn off</button>
+        </form>
+      {% endif %}
+    </div>
   </div>
 </section>
+
+{% if updated %}<div class="notice admin-notice"><strong>Setting updated.</strong></div>{% endif %}
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 
 {% if active_account_count == 0 %}
   <div class="notice notice-warning admin-notice">

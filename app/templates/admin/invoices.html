@@ -54,7 +54,7 @@
       {% if offset > 0 %}
         <a href="/admin/invoices?status={{ status_filter }}&limit={{ limit }}&offset={{ prev_offset }}">Previous</a>
       {% endif %}
-      <span>{{ offset + 1 }} to {{ min(offset + invoices|length, total) }} of {{ total }}</span>
+      <span>{{ offset + 1 }} to {{ [offset + invoices|length, total] | min }} of {{ total }}</span>
       {% if has_more %}
         <a href="/admin/invoices?status={{ status_filter }}&limit={{ limit }}&offset={{ next_offset }}">Next</a>
       {% endif %}

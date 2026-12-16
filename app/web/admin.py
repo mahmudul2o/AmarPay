@@ -40,7 +40,6 @@ from app.services.api_keys import (
 from app.services.balances import assess_submission_balance, parse_balance_poisha
 from app.services.invoices import (
     add_payment_account,
-    cancel_overdue_invoices,
     create_device,
     create_invoice,
     parse_amount,
@@ -1018,7 +1017,6 @@ def dashboard(
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    cancel_overdue_invoices(db)
     outstanding = db.scalar(
         select(func.coalesce(func.sum(Invoice.amount_poisha), 0)).where(
             Invoice.status.in_(OPEN_STATUSES)
@@ -1690,7 +1688,7 @@ def update_amount_tolerance(
         ip=_client_ip(request),
     )
     db.commit()
-    return RedirectResponse(url="/admin", status_code=303)
+    return RedirectResponse(url="/admin?updated=1", status_code=303)
 
 
 def _render_security(

@@ -61,12 +61,22 @@ def _evaluate(
         return SmsMatchStatus.UNMATCHED.value, "Transaction IDs do not match."
 
     tolerance = amount_tolerance_poisha(db)
-    if abs(sms_event.amount_poisha - submission.amount_poisha) > tolerance:
+    submitted_delta = sms_event.amount_poisha - submission.amount_poisha
+    invoice_delta = sms_event.amount_poisha - invoice.amount_poisha
+    if abs(submitted_delta) > tolerance:
         return SmsMatchStatus.UNMATCHED.value, "SMS amount does not match the submitted amount."
-
-    diff_invoice = abs(sms_event.amount_poisha - invoice.amount_poisha)
-    if diff_invoice > tolerance:
+    if abs(invoice_delta) > tolerance:
         return SmsMatchStatus.UNMATCHED.value, "SMS amount does not match the invoice amount."
+
+    if submitted_delta != 0 or invoice_delta != 0:
+        # The tolerance is a review window, never an approval rule: a different
+        # amount has to be checked by the owner before the invoice is paid.
+        return "pending_review", (
+            f"Amount differs: wallet SMS says {format_poisha(sms_event.amount_poisha)}, "
+            f"invoice is {format_poisha(invoice.amount_poisha)} "
+            f"(difference {format_poisha(abs(invoice_delta))}). "
+            "Approve by hand only after checking the wallet statement."
+        )
 
     if sms_event.provider != account.provider:
         return SmsMatchStatus.UNMATCHED.value, "Wallet provider does not match."
@@ -79,24 +89,16 @@ def _evaluate(
         if age > timedelta(minutes=settings.sms_max_age_minutes):
             return SmsMatchStatus.UNMATCHED.value, "SMS is older than the allowed window."
 
-    credited_poisha = sms_event.amount_poisha
-    tolerance_note = (
-        f" (within {format_poisha(tolerance)} tolerance; received {format_poisha(credited_poisha)})"
-        if diff_invoice > 0
-        else ""
-    )
-    match_note = f"Transaction ID, amount, wallet, and sender matched.{tolerance_note}"
+    match_note = "Transaction ID, amount, wallet, and sender matched."
 
     # The wallet's own balance is the strongest signal we have: a real credit
-    # must move the balance by the credited amount. It is opt-in because
+    # must move the balance by the invoice amount. It is opt-in because
     # it needs complete wallet SMS forwarding.
     if balance_verify_enabled(db):
-        check = verify_credit(sms_event, account, credited_poisha)
+        check = verify_credit(sms_event, account, invoice.amount_poisha)
         if not check.ok:
             return "pending_review", check.note
-        match_note = (
-            f"Transaction ID, amount, wallet, sender, and balance matched.{tolerance_note}"
-        )
+        match_note = "Transaction ID, amount, wallet, sender, and balance matched."
 
     if not auto_approve_enabled(db):
         return "pending_review", "Auto-approval is disabled."
@@ -115,7 +117,7 @@ def _evaluate(
                 invoice_id=invoice.id,
                 submission_id=submission.id,
                 entry_type="charge",
-                amount_poisha=credited_poisha,
+                amount_poisha=invoice.amount_poisha,
                 currency=invoice.currency,
                 description=f"Payment for {invoice.invoice_number}",
             )

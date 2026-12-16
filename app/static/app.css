@@ -977,3 +977,7 @@ p { margin: 0 0 12px 0; }
   .login-shell { margin: 20px auto; padding: 0 16px; }
   .login-card { padding: 28px 20px; }
 }
+
+/* Near-miss review window control */
+.tolerance-form { display: flex; gap: 8px; align-items: center; }
+.tolerance-form input[type="number"] { width: 92px; }

@@ -15,10 +15,10 @@ from app.models import AdminUser, Invoice, PaymentSubmission
 from app.models.enums import SubmissionStatus
 from app.services.invoices import (
     add_payment_account,
-    cancel_overdue_invoices,
     create_device,
     create_invoice,
     get_active_accounts,
+    mark_overdue_invoices,
     parse_amount,
 )
 from app.services.qr import qr_terminal
@@ -169,12 +169,12 @@ def cmd_list_invoices(_: argparse.Namespace) -> None:
             )
 
 
-def cmd_cancel_overdue(_: argparse.Namespace) -> None:
+def cmd_mark_overdue(_: argparse.Namespace) -> None:
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
-        cancelled = cancel_overdue_invoices(db)
+        marked = mark_overdue_invoices(db)
         db.commit()
-        print(f"Cancelled {cancelled} overdue invoice(s).")
+        print(f"Marked {marked} invoice(s) overdue.")
 
 
 def cmd_create_admin(args: argparse.Namespace) -> None:
@@ -313,8 +313,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("list-invoices", help="List invoices")
     p.set_defaults(func=cmd_list_invoices)
 
-    p = sub.add_parser("cancel-overdue-invoices", help="Cancel overdue invoices")
-    p.set_defaults(func=cmd_cancel_overdue)
+    p = sub.add_parser("mark-overdue-invoices", help="Mark past-due invoices overdue")
+    p.set_defaults(func=cmd_mark_overdue)
 
     return parser
 

@@ -136,27 +136,35 @@ def get_latest_submission(db: Session, invoice_id: int) -> PaymentSubmission | N
     )
 
 
-def cancel_overdue_invoices(db: Session) -> int:
-    """Cancel invoices past their due date that are still awaiting payment.
+def mark_overdue_invoices(db: Session) -> int:
+    """Flag past-due unpaid invoices as overdue.
 
-    Returns the number of invoices cancelled.
+    Money in flight (submitted or awaiting review) is deliberately left alone:
+    a payment may already have arrived.
     """
+
+    from app.services.review import record_audit
+
     overdue = list(
         db.scalars(
             select(Invoice).where(
+                Invoice.due_date.is_not(None),
                 Invoice.due_date < date.today(),
                 Invoice.status.in_(
-                    [
-                        InvoiceStatus.AWAITING_PAYMENT.value,
-                        InvoiceStatus.PAYMENT_SUBMITTED.value,
-                        InvoiceStatus.PENDING_REVIEW.value,
-                        InvoiceStatus.OVERDUE.value,
-                    ]
+                    [InvoiceStatus.SENT.value, InvoiceStatus.AWAITING_PAYMENT.value]
                 ),
             )
         )
     )
     for invoice in overdue:
-        invoice.status = InvoiceStatus.CANCELLED.value
+        invoice.status = InvoiceStatus.OVERDUE.value
+        record_audit(
+            db,
+            actor="system:overdue",
+            action="invoice.overdue",
+            target_type="invoice",
+            target_id=invoice.id,
+            detail=f"{invoice.invoice_number} · due {invoice.due_date}",
+        )
     db.flush()
     return len(overdue)
