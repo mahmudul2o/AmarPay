@@ -1,0 +1,35 @@
+{% extends "admin/layout.html" %}
+{% block title %}Audit log · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Audit</p>
+    <h1>Recent owner actions</h1>
+    <p>Approvals, rejections, sign-ins, and setting changes are recorded here.</p>
+  </div>
+</section>
+
+<section class="panel">
+  {% if entries %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr></thead>
+        <tbody>
+          {% for entry in entries %}
+            <tr>
+              <td>{{ entry.created_at|dt }}</td>
+              <td>{{ entry.actor }}</td>
+              <td>{{ entry.action }}</td>
+              <td>{{ entry.target_type }}{% if entry.target_id %} #{{ entry.target_id }}{% endif %}</td>
+              <td>{{ entry.detail or '—' }}</td>
+              <td>{{ entry.ip or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">No audit entries yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

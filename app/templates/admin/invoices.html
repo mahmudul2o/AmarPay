@@ -1,0 +1,53 @@
+{% extends "admin/layout.html" %}
+{% block title %}Invoices · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Invoices</p>
+    <h1>All invoices</h1>
+    <p>Newest first. Open an invoice to see submissions, SMS evidence, and the ledger.</p>
+  </div>
+</section>
+
+<nav class="filter-row" aria-label="Filter by status">
+  <a class="filter-chip {% if not status_filter %}is-active{% endif %}" href="/admin/invoices">All</a>
+  {% for status in statuses %}
+    <a class="filter-chip {% if status_filter == status %}is-active{% endif %}" href="/admin/invoices?status={{ status }}">
+      {{ status|status_label }}
+    </a>
+  {% endfor %}
+</nav>
+
+<section class="panel">
+  {% if invoices %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Invoice</th>
+            <th>Client</th>
+            <th>Issued</th>
+            <th>Due</th>
+            <th class="num">Amount</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for invoice in invoices %}
+            <tr>
+              <td><a href="/admin/invoices/{{ invoice.id }}">{{ invoice.invoice_number }}</a></td>
+              <td>{{ invoice.client_name }}</td>
+              <td>{{ invoice.issue_date.strftime('%d %b %Y') }}</td>
+              <td>{{ invoice.due_date.strftime('%d %b %Y') if invoice.due_date else 'On receipt' }}</td>
+              <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+              <td><span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">No invoices match this filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

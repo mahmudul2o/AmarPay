@@ -1,48 +1,29 @@
 from __future__ import annotations
 
 from datetime import date
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import (
-    format_bdt,
-    mask_transaction_id,
     normalize_bd_phone,
     normalize_transaction_id,
 )
 from app.db.session import get_db
 from app.models import PaymentAccount, PaymentSubmission
-from app.models.enums import PROVIDER_LABELS, InvoiceStatus, SubmissionStatus
+from app.models.enums import InvoiceStatus, SubmissionStatus
 from app.services.invoices import (
     get_active_accounts,
     get_invoice_by_token,
     get_latest_submission,
 )
 from app.services.matching import match_submission
+from app.web.templating import templates
 
-BASE_DIR = Path(__file__).resolve().parent.parent
 router = APIRouter(tags=["web"])
-templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
-
-
-def _status_label(value: str) -> str:
-    return (value or "").replace("_", " ").title()
-
-
-def _provider_label(value: str) -> str:
-    return PROVIDER_LABELS.get((value or "").lower(), (value or "Wallet").title())
-
-
-templates.env.filters["bdt"] = format_bdt
-templates.env.filters["status_label"] = _status_label
-templates.env.filters["provider_label"] = _provider_label
-templates.env.filters["mask_trx"] = mask_transaction_id
 
 
 def _render_not_found(request: Request):

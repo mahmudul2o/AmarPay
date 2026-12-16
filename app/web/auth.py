@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Depends, Request
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import generate_session_token, hash_token, verify_password
+from app.db.session import get_db
+from app.models import AdminSession, AdminUser
+
+SESSION_COOKIE = "amarpay_admin"
+SESSION_HOURS = 12
+LAST_SEEN_REFRESH = timedelta(minutes=5)
+
+LOGIN_MAX_FAILURES = 5
+LOGIN_WINDOW_SECONDS = 15 * 60
+
+_login_failures: dict[str, list[float]] = {}
+
+_settings = get_settings()
+_login_serializer = URLSafeTimedSerializer(_settings.secret_key, salt="amarpay-login-form")
+
+
+class AdminAuthRequired(Exception):
+    """Raised when an admin route is opened without a valid session."""
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def issue_login_token() -> str:
+    return _login_serializer.dumps("login")
+
+
+def check_login_token(token: str | None) -> bool:
+    if not token:
+        return False
+    try:
+        _login_serializer.loads(token, max_age=60 * 60)
+    except (BadSignature, SignatureExpired):
+        return False
+    return True
+
+
+def _failure_key(email: str, ip: str | None) -> str:
+    return f"{(email or '').strip().lower()}|{ip or 'unknown'}"
+
+
+def login_locked(email: str, ip: str | None) -> bool:
+    now = time.time()
+    attempts = [
+        stamp
+        for stamp in _login_failures.get(_failure_key(email, ip), [])
+        if now - stamp < LOGIN_WINDOW_SECONDS
+    ]
+    _login_failures[_failure_key(email, ip)] = attempts
+    return len(attempts) >= LOGIN_MAX_FAILURES
+
+
+def record_login_failure(email: str, ip: str | None) -> None:
+    _login_failures.setdefault(_failure_key(email, ip), []).append(time.time())
+
+
+def clear_login_failures(email: str, ip: str | None) -> None:
+    _login_failures.pop(_failure_key(email, ip), None)
+
+
+def authenticate(db: Session, email: str, password: str) -> AdminUser | None:
+    user = db.scalar(select(AdminUser).where(AdminUser.email == email.strip().lower()))
+    if user is None or not user.active:
+        return None
+    if not verify_password(user.password_hash, password):
+        return None
+    return user
+
+
+def create_session(db: Session, user: AdminUser, request: Request) -> tuple[AdminSession, str]:
+    raw_token = generate_session_token()
+    now = _now()
+    session = AdminSession(
+        admin_user_id=user.id,
+        token_hash=hash_token(raw_token),
+        csrf_token=secrets.token_urlsafe(32),
+        created_at=now,
+        last_seen_at=now,
+        expires_at=now + timedelta(hours=SESSION_HOURS),
+        ip=request.client.host if request.client else None,
+        user_agent=(request.headers.get("user-agent") or "")[:255] or None,
+    )
+    user.last_login_at = now
+    db.add(session)
+    db.flush()
+    return session, raw_token
+
+
+def resolve_session(db: Session, raw_token: str | None) -> AdminSession | None:
+    if not raw_token:
+        return None
+    session = db.scalar(
+        select(AdminSession).where(
+            AdminSession.token_hash == hash_token(raw_token),
+            AdminSession.revoked.is_(False),
+        )
+    )
+    if session is None:
+        return None
+    if _as_utc(session.expires_at) <= _now():
+        return None
+    if session.admin_user is None or not session.admin_user.active:
+        return None
+    if _now() - _as_utc(session.last_seen_at) > LAST_SEEN_REFRESH:
+        session.last_seen_at = _now()
+        db.commit()
+    return session
+
+
+def require_admin(request: Request, db: Session = Depends(get_db)) -> AdminUser:
+    session = resolve_session(db, request.cookies.get(SESSION_COOKIE))
+    if session is None:
+        raise AdminAuthRequired()
+    request.state.admin_session = session
+    return session.admin_user
+
+
+def verify_csrf(request: Request, token: str | None) -> bool:
+    session = getattr(request.state, "admin_session", None)
+    if session is None or not token:
+        return False
+    return secrets.compare_digest(session.csrf_token, token)
+
+
+def set_session_cookie(response, request: Request, raw_token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        raw_token,
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path="/admin",
+    )
+
+
+def clear_session_cookie(response) -> None:
+    response.delete_cookie(SESSION_COOKIE, path="/admin")

@@ -50,15 +50,29 @@ cp .env.example .env
 # edit DATABASE_URL, SECRET_KEY, and BASE_URL
 ```
 
-### 3. Schema, demo data, and server
+### 3. Schema, demo data, admin login, and server
 
 ```bash
 .venv/bin/alembic upgrade head
 .venv/bin/python -m app.cli seed-demo
+.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your name"
 .venv/bin/uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000>.
+The admin password is prompted securely. There is no default password, and the hash is stored with Argon2.
+
+Open:
+
+- customer site: <http://127.0.0.1:8000>
+- owner dashboard: <http://127.0.0.1:8000/admin>
+
+The dashboard contains the invoice list, the review queue, SMS evidence, the audit log, and the auto-approval switch. Turning auto-approval off is immediate and is recorded in the audit log; turning it back on restores exact-match approval.
+
+If a review is waiting, `list-reviews` prints the queue in the terminal:
+
+```bash
+.venv/bin/python -m app.cli list-reviews
+```
 
 ### 4. Checks
 
@@ -173,6 +187,7 @@ The **Scan recent SMS** button imports older allowlisted wallet messages. **Uplo
 - Add redacted real SMS fixtures for each wallet and verify the parser.
 - Reconcile auto-approved invoices against the wallet statement daily.
 - Confirm that using personal wallet accounts for these payments follows provider terms.
-- Keep the auto-approval kill switch and review queue working.
+- Keep the auto-approval kill switch and review queue working; check them from `/admin`.
+- Add admin MFA before exposing the dashboard outside your own network.
 
 Do not send passwords, device tokens, real wallet numbers, or real SMS contents in chat. Put secrets in `.env` locally.

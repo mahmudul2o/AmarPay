@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Admin sign-in · AmarPay{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <section class="login-card">
+    <p class="eyebrow">Owner access</p>
+    <h1>Sign in to AmarPay</h1>
+    <p class="login-copy">
+      This area controls invoices, payment review, and the auto-approval switch.
+      Only the owner should have access.
+    </p>
+
+    {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+
+    <form method="post" action="/admin/login" class="admin-form">
+      <input type="hidden" name="form_token" value="{{ form_token }}">
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <label class="field">
+        <span>Email</span>
+        <input type="email" name="email" autocomplete="username" required autofocus>
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" class="primary-button">Sign in</button>
+    </form>
+
+    <p class="privacy-note">
+      Sessions last 12 hours. After five failed attempts, sign-in is locked for 15 minutes.
+    </p>
+  </section>
+</div>
+{% endblock %}

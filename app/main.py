@@ -1,10 +1,14 @@
 from pathlib import Path
+from urllib.parse import quote
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router as api_router
 from app.core.config import get_settings
+from app.web.admin import router as admin_router
+from app.web.auth import AdminAuthRequired
 from app.web.routes import router as web_router
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -15,11 +19,19 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         description="Personal BDT invoice and SMS-assisted payment automation.",
-        version="0.1.0",
+        version="0.2.0",
     )
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
     app.include_router(api_router)
     app.include_router(web_router)
+    app.include_router(admin_router)
+
+    @app.exception_handler(AdminAuthRequired)
+    def admin_auth_required(request: Request, _exc: AdminAuthRequired):
+        return RedirectResponse(
+            url=f"/admin/login?next={quote(request.url.path)}",
+            status_code=303,
+        )
 
     @app.get("/health")
     def health() -> dict:

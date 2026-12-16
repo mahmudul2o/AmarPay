@@ -1,0 +1,61 @@
+{% extends "admin/layout.html" %}
+{% block title %}Review queue · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Review</p>
+    <h1>Payments waiting for a decision</h1>
+    <p>These submissions did not pass an exact automatic match. Check the wallet SMS or statement before deciding.</p>
+  </div>
+</section>
+
+{% if submissions %}
+  <div class="submission-list">
+    {% for submission in submissions %}
+      <article class="submission-card">
+        <div class="submission-top">
+          <div>
+            <a href="/admin/invoices/{{ submission.invoice_id }}">
+              <strong>{{ submission.invoice.invoice_number }}</strong>
+            </a>
+            <span class="submission-trx">
+              {{ submission.invoice.client_name }} · {{ submission.invoice.amount_poisha|bdt }} expected
+            </span>
+          </div>
+          <span class="status-pill status-{{ submission.status }}">{{ submission.status|status_label }}</span>
+        </div>
+
+        <dl class="detail-list compact">
+          <div><dt>Wallet</dt><dd>{{ submission.payment_account|provider_label }}</dd></div>
+          <div><dt>TrxID</dt><dd>{{ submission.transaction_id }}</dd></div>
+          <div><dt>Sender</dt><dd>{{ submission.sender_number }}</dd></div>
+          <div><dt>Submitted</dt><dd>{{ submission.created_at|dt }}</dd></div>
+        </dl>
+
+        {% if submission.review_note %}
+          <p class="panel-note review-reason">{{ submission.review_note }}</p>
+        {% endif %}
+
+        <div class="review-actions">
+          <form method="post" action="/admin/submissions/{{ submission.id }}/approve"
+                onsubmit="return confirm('Approve this payment and mark the invoice paid?');">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <input type="text" name="note" placeholder="Approval note (optional)" maxlength="500">
+            <button type="submit" class="primary-button inline">Approve payment</button>
+          </form>
+          <form method="post" action="/admin/submissions/{{ submission.id }}/reject"
+                onsubmit="return confirm('Reject this submission? The invoice returns to awaiting payment.');">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <input type="text" name="note" placeholder="Reason for rejection" maxlength="500">
+            <button type="submit" class="secondary-button">Reject</button>
+          </form>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <section class="panel">
+    <p class="empty-note">Nothing is waiting for review. Exact matches are approved automatically when that switch is on.</p>
+  </section>
+{% endif %}
+{% endblock %}

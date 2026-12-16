@@ -1,0 +1,112 @@
+{% extends "admin/layout.html" %}
+{% block title %}Dashboard · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Owner dashboard</p>
+    <h1>Payments at a glance</h1>
+    <p>Signed in as {{ admin.display_name }} · {{ admin.email }}</p>
+  </div>
+  <div class="switch-card {% if auto_approve %}switch-on{% else %}switch-off{% endif %}">
+    <span class="switch-label">Automatic approval</span>
+    <strong>{{ 'On' if auto_approve else 'Off' }}</strong>
+    <span class="switch-note">
+      {{ 'Exact SMS matches pay invoices automatically.' if auto_approve else 'Every payment waits for your review.' }}
+      ({{ auto_approve_source }} setting)
+    </span>
+    <form method="post" action="/admin/settings/auto-approve">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <input type="hidden" name="enabled" value="{{ 'false' if auto_approve else 'true' }}">
+      <button type="submit" class="secondary-button">
+        {{ 'Turn off auto-approval' if auto_approve else 'Turn on auto-approval' }}
+      </button>
+    </form>
+  </div>
+</section>
+
+<section class="stat-grid">
+  <div class="stat-card">
+    <span class="stat-label">Outstanding</span>
+    <strong class="stat-value">{{ outstanding|bdt }}</strong>
+    <span class="stat-note">{{ invoice_count }} invoice{{ '' if invoice_count == 1 else 's' }} in total</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Collected</span>
+    <strong class="stat-value">{{ paid_total|bdt }}</strong>
+    <span class="stat-note">{{ paid_count }} paid invoice{{ '' if paid_count == 1 else 's' }}</span>
+  </div>
+  <div class="stat-card {% if review_count %}stat-alert{% endif %}">
+    <span class="stat-label">Needs review</span>
+    <strong class="stat-value">{{ review_count }}</strong>
+    <span class="stat-note">
+      {% if review_count %}<a href="/admin/reviews">Open the review queue</a>{% else %}Nothing waiting.{% endif %}
+    </span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">SMS today</span>
+    <strong class="stat-value">{{ sms_today }}</strong>
+    <span class="stat-note">{{ unmatched_sms }} unmatched in total</span>
+  </div>
+</section>
+
+<div class="admin-columns">
+  <section class="panel">
+    <div class="panel-heading">
+      <h2>Recent invoices</h2>
+      <a href="/admin/invoices">All invoices</a>
+    </div>
+    {% if recent_invoices %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for invoice in recent_invoices %}
+              <tr>
+                <td><a href="/admin/invoices/{{ invoice.id }}">{{ invoice.invoice_number }}</a></td>
+                <td>{{ invoice.client_name }}</td>
+                <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+                <td><span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-note">No invoices yet. Create one with the CLI, or build the invoice form next.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <h2>Phone</h2>
+      <a href="/admin/sms">SMS events</a>
+    </div>
+    {% if device %}
+      <dl class="detail-list">
+        <div><dt>Device</dt><dd>{{ device.name }}</dd></div>
+        <div><dt>Status</dt><dd>{{ device.status|status_label }}</dd></div>
+        <div><dt>Last seen</dt><dd>{{ device.last_seen_at|dt }}</dd></div>
+      </dl>
+    {% else %}
+      <p class="empty-note">No phone registered yet. Run <code>amarpay create-device</code> and enter the token in the app.</p>
+    {% endif %}
+
+    <h3 class="panel-subheading">Latest SMS</h3>
+    {% if recent_events %}
+      <ul class="event-list">
+        {% for event in recent_events %}
+          <li>
+            <span class="event-provider">{{ event.provider|provider_label }}</span>
+            <span class="event-amount">{{ event.amount_poisha|bdt if event.amount_poisha else 'unparsed' }}</span>
+            <span class="event-note">{{ event.match_note or event.parse_error or event.parse_status|status_label }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty-note">No SMS received yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

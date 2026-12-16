@@ -1,4 +1,8 @@
 from app.models.entities import (
+    AdminSession,
+    AdminUser,
+    AppSetting,
+    AuditLog,
     Device,
     Invoice,
     LedgerEntry,
@@ -17,6 +21,10 @@ from app.models.enums import (
 
 __all__ = [
     "PROVIDER_LABELS",
+    "AdminSession",
+    "AdminUser",
+    "AppSetting",
+    "AuditLog",
     "Device",
     "DeviceStatus",
     "Invoice",

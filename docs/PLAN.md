@@ -1,7 +1,7 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend invoice/SMS flow and Android companion app scaffolded; physical-phone test and real SMS samples still needed  
-**Last updated:** 2026-12-15  
+**Status:** Backend, owner admin UI, and Android app verified; phone installed; real SMS samples and MySQL hosting pending  
+**Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
 ## Confirmed choices
@@ -160,19 +160,20 @@ The backend re-parses the message. It does not trust client-supplied transaction
 All amounts are integer **poisha** (`BIGINT`), currency `BDT`. Never floating point.
 
 - `admin_users` — email, password hash, MFA secret, active flag.
-- `admin_sessions` — hashed session token, expiry, IP/user agent, revoked flag.
+- `admin_sessions` — hashed session token, CSRF token, expiry, IP/user agent, revoked flag.
 - `devices` — device name, platform, public device ID, token hash, status, last seen, registered by.
-- `device_registration_codes` — one-time codes for pairing the Android app.
-- `clients` — optional reusable client details.
+- `device_registration_codes` — one-time codes for pairing the Android app (planned).
+- `clients` — optional reusable client details (planned).
 - `invoices` — invoice number, public token, client details, description, amount, currency, issue/due dates, status, notes.
 - `payment_accounts` — wallet provider, label, account number, account holder, account type, instructions, optional QR image, active flag, sort order.
 - `payment_submissions` — invoice, chosen account, sender number, customer-supplied transaction ID, claimed amount, submitted time, status.
-- `sms_events` — device, provider, sender ID, message hash, raw message (encrypted or short-lived), parsed transaction ID, parsed amount, parsed sender number, received time, parse status, matched invoice, match result.
-- `payment_matches` — link between `sms_event` and `payment_submission`, match score/reason, auto-approved flag, reviewer.
+- `sms_events` — device, provider, sender ID, message hash, parsed transaction ID, parsed amount, parsed sender number, received time, parse status, matched invoice, match result. Raw message is not stored.
+- `payment_matches` — link between `sms_event` and `payment_submission`, match score/reason, auto-approved flag, reviewer (currently represented by the SMS event link plus the submission review fields).
 - `ledger_entries` — append-only charge/reversal/adjustment entries.
-- `receipts` — receipt number, invoice, issued time, delivery status.
-- `audit_logs` — actor, action, target, metadata, IP, timestamp.
-- `outbox_jobs` — notifications, receipts, reminders, retries.
+- `receipts` — receipt number, invoice, issued time, delivery status (planned).
+- `audit_logs` — actor, action, target, detail, IP, timestamp.
+- `app_settings` — runtime switches such as the auto-approval kill switch.
+- `outbox_jobs` — notifications, receipts, reminders, retries (planned).
 
 ### Invoice state machine
 
@@ -256,12 +257,12 @@ If the SMS arrives first, it is stored as unmatched and matched later when the c
 - TLS only; certificate pinning is optional but recommended.
 - Message hashes and unique constraints prevent replay/duplicate processing.
 - Raw SMS retention is short and encrypted; parsed fields are the long-term record. Do not log full messages.
-- Admin access: MFA, secure HTTP-only cookies, CSRF protection, login rate limiting, session expiry.
+- Admin access: HTTP-only server-side sessions, CSRF tokens on every admin form, login rate limiting, and 12-hour session expiry. MFA is planned before live use.
 - Public invoice links use random tokens, not sequential IDs.
 - Wallet account numbers are personal data: mask in logs, never commit real values.
-- Auto-approval kill switch and per-device pause.
+- Auto-approval kill switch (database-backed, audited) and per-device pause.
 - Daily reconciliation report: compare auto-approved invoices with the wallet statement; alert on mismatches.
-- Audit every approval, rejection, device change, and parser change.
+- Audit every approval, rejection, cancellation, device change, and parser change.
 - Backups are encrypted and restore-tested.
 
 ### Terms and compliance
@@ -299,8 +300,8 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 - [x] Scaffold FastAPI, SQLAlchemy, Alembic, settings, health check, CI.
 - [x] Initial schema migration written (apply it to MySQL once credentials exist).
-- [ ] Admin bootstrap, login, sessions, MFA, CSRF.
-- [ ] Base admin layout and dashboard shell.
+- [x] Admin bootstrap, login, server-side sessions, CSRF; MFA pending.
+- [x] Base admin layout and dashboard shell.
 - **Exit:** backend runs locally; admin login works; CI green.
 
 ### Phase 2 — Invoices and public payment page
@@ -326,16 +327,16 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 - [x] Matching engine with exact transaction ID + amount + sender checks.
 - [~] Transactional auto-approval and ledger entry; receipts and notifications pending.
-- [~] Review status for ambiguous/failed matches; admin review UI pending.
+- [x] Review status for ambiguous/failed matches, with an owner review UI.
 - [x] Duplicate, replay, and mismatch tests.
-- [ ] Admin views: SMS events, unmatched events, review queue, audit log.
+- [x] Admin views: invoices, invoice detail, SMS events, review queue, audit log, kill switch.
 - **Exit:** simulated end-to-end invoice → SMS → auto-approved flow verified over HTTP; receipt delivery pending.
 
 ### Phase 5 — Hardening and live pilot
 
 - [ ] Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
 - [ ] Daily reconciliation report.
-- [x] Auto-approval kill switch (`AUTO_APPROVE`).
+- [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override).
 - [ ] Small live pilot with one client and a low amount.
 - **Exit:** live checklist signed off; rollback documented.
 
@@ -362,10 +363,9 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ## 10. Immediate next steps
 
-1. Connect the phone, install the debug APK, and verify forwarding with a small self-payment.
-2. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay.
-3. Add parser fixtures and matching tests from those samples.
-4. Create the MySQL database/user and apply `alembic upgrade head` there.
-5. Build admin login/dashboard, the review queue, receipts, and notifications.
-6. Add daily reconciliation before enabling real auto-approval.
-7. Make the GitHub repository private before adding real account details.
+1. Create the MySQL database/user, apply `alembic upgrade head`, and create the owner admin login.
+2. Collect redacted SMS samples for bKash, Nagad, Rocket, and Upay, then add parser fixtures and matching tests from those samples.
+3. Verify forwarding with a small self-payment to the owner's phone and confirm unrelated SMS is ignored.
+4. Add receipts, owner notifications, and the daily reconciliation report.
+5. Add admin MFA and rate limiting/abuse protection on public invoice endpoints.
+6. Make the GitHub repository private before adding real account details.

@@ -1,6 +1,6 @@
 # AmarPay (working title)
 
-Personal payment automation system. **Status: backend and Android companion app verified end-to-end on an emulator; physical-phone installation and real SMS fixtures are still pending.**
+Personal payment automation system. **Status: backend, owner admin dashboard, and Android companion app verified end-to-end; the app is installed on the owner's Android 14 phone. Real SMS fixtures and MySQL hosting are still pending.**
 
 > **Naming note:** “AmarPay” is also the name of an existing payment service. This is a working title only until naming rights are confirmed. This project must not imply affiliation with, or impersonate, any existing provider.
 
@@ -41,7 +41,26 @@ Implemented:
 - Duplicate SMS and transaction-ID protection.
 - Append-only ledger entry for an approved payment.
 - Local CLI for demo data, devices, wallets, and invoices.
-- Tests for parsing, invoice flow, exact matching, mismatches, and duplicates.
+- Owner admin app with session login, dashboard, invoice list/detail, manual review, SMS evidence, audit log, and a persisted auto-approval kill switch.
+- Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, and the kill switch.
+
+### Owner admin
+
+Create the first login once (the password is prompted and never stored in shell history):
+
+```bash
+.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your name"
+.venv/bin/uvicorn app.main:app --reload
+```
+
+Open <http://127.0.0.1:8000/admin>. The dashboard shows outstanding and collected amounts, the review queue, recent invoices, phone status, and the automatic-approval switch.
+
+- Sessions are server-side, HTTP-only, and last 12 hours; five failed logins lock an email/IP pair for 15 minutes.
+- Every approval, rejection, cancellation, sign-in, and switch change is written to the audit log.
+- Manual approval is the only way to clear a review item. The phone still cannot mark an invoice paid.
+- Turning auto-approval off keeps exact matches in the review queue instead of paying them automatically.
+
+MFA is not implemented yet; keep the admin behind HTTPS and a private network before real use.
 
 ## Android companion app
 
@@ -60,11 +79,12 @@ The phone does **not** mark invoices paid. It forwards the raw message; the back
 
 ### Verified so far
 
-- Backend test suite and Ruff checks pass.
+- Backend test suite passes (24 tests, SQLite).
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
+- Admin UI smoke test: login, dashboard, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
 - Android unit tests (4) and `lintDebug` pass; the debug APK builds.
 - Emulator end-to-end test on Android 37: a simulated `bKash` SMS was queued by the app, uploaded over `adb reverse`, matched by the backend, and the invoice was auto-approved.
-- Physical Xiaomi/Android 14 phone detected over ADB; installation is waiting on the phone's “Install via USB” developer setting.
+- Physical Xiaomi/Android 14 phone installed and launched with the app unconfigured, so no real SMS is forwarded yet.
 
 Build and install:
 
@@ -80,12 +100,13 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Current limitations
 
-- No admin login/dashboard yet; invoices and devices are managed with the CLI.
 - No receipts, notifications, or daily reconciliation yet.
+- Admin MFA is not implemented; the public invoice submission form has no rate limiting yet.
 - Real SMS parser fixtures are still needed; the current parser passes synthetic bKash/Nagad/Rocket/Upay-style messages.
 - The app allows cleartext HTTP for local testing. Use HTTPS before forwarding real SMS.
 - The device token is stored in app-private storage; Android Keystore encryption is a hardening item.
 - SMS approval is a signal, not proof. Keep daily wallet reconciliation.
+- MySQL is not configured yet; development and tests use SQLite.
 
 ## Local development
 
@@ -98,6 +119,7 @@ cp .env.example .env
 # edit .env with your local MySQL URL
 .venv/bin/alembic upgrade head
 .venv/bin/python -m app.cli seed-demo
+.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your name"
 .venv/bin/uvicorn app.main:app --reload
 ```
 

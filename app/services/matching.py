@@ -13,6 +13,7 @@ from app.models.enums import (
     SmsParseStatus,
     SubmissionStatus,
 )
+from app.services.settings_store import auto_approve_enabled
 
 settings = get_settings()
 
@@ -67,7 +68,7 @@ def _evaluate(
         if age > timedelta(minutes=settings.sms_max_age_minutes):
             return SmsMatchStatus.UNMATCHED.value, "SMS is older than the allowed window."
 
-    if not settings.auto_approve:
+    if not auto_approve_enabled(db):
         return "pending_review", "Auto-approval is disabled."
 
     # The transaction ID is unique per payment account, so an approved duplicate

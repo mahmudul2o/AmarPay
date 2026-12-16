@@ -1,0 +1,131 @@
+{% extends "admin/layout.html" %}
+{% block title %}{{ invoice.invoice_number }} · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow"><a href="/admin/invoices">Invoices</a> / {{ invoice.invoice_number }}</p>
+    <h1>{{ invoice.client_name }} · {{ invoice.amount_poisha|bdt }}</h1>
+    <p>{{ invoice.description }}</p>
+  </div>
+  <div class="heading-aside">
+    <span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span>
+    <a class="secondary-button" href="/i/{{ invoice.public_token }}" target="_blank" rel="noopener">Open customer page</a>
+  </div>
+</section>
+
+<div class="admin-columns">
+  <section class="panel">
+    <div class="panel-heading"><h2>Details</h2></div>
+    <dl class="detail-list">
+      <div><dt>Invoice</dt><dd>{{ invoice.invoice_number }}</dd></div>
+      <div><dt>Issued</dt><dd>{{ invoice.issue_date.strftime('%d %b %Y') }}</dd></div>
+      <div><dt>Due</dt><dd>{{ invoice.due_date.strftime('%d %b %Y') if invoice.due_date else 'On receipt' }}</dd></div>
+      <div><dt>Client email</dt><dd>{{ invoice.client_email or '—' }}</dd></div>
+      <div><dt>Client phone</dt><dd>{{ invoice.client_phone or '—' }}</dd></div>
+      <div><dt>Public link</dt><dd class="break"><a href="/i/{{ invoice.public_token }}">/i/{{ invoice.public_token }}</a></dd></div>
+    </dl>
+    {% if invoice.notes %}<p class="panel-note">{{ invoice.notes }}</p>{% endif %}
+    {% if invoice.status not in ['paid', 'cancelled'] %}
+      <form method="post" action="/admin/invoices/{{ invoice.id }}/cancel"
+            onsubmit="return confirm('Cancel this invoice? The customer link will stop accepting payments.');">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="danger-button">Cancel invoice</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading"><h2>Ledger</h2></div>
+    {% if ledger_entries %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Type</th><th>Description</th><th class="num">Amount</th><th>When</th></tr></thead>
+          <tbody>
+            {% for entry in ledger_entries %}
+              <tr>
+                <td>{{ entry.entry_type|status_label }}</td>
+                <td>{{ entry.description }}</td>
+                <td class="num">{{ entry.amount_poisha|bdt }}</td>
+                <td>{{ entry.created_at|dt }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="empty-note">No ledger entries yet. One is written when a payment is approved.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-heading"><h2>Payment submissions</h2></div>
+  {% if submissions %}
+    <div class="submission-list">
+      {% for submission in submissions %}
+        <article class="submission-card" id="submission-{{ submission.id }}">
+          <div class="submission-top">
+            <div>
+              <strong>{{ submission.payment_account|provider_label }}</strong>
+              <span class="submission-trx">TrxID {{ submission.transaction_id }}</span>
+            </div>
+            <span class="status-pill status-{{ submission.status }}">{{ submission.status|status_label }}</span>
+          </div>
+          <dl class="detail-list compact">
+            <div><dt>Sender</dt><dd>{{ submission.sender_number }}</dd></div>
+            <div><dt>Amount</dt><dd>{{ submission.amount_poisha|bdt }}</dd></div>
+            <div><dt>Submitted</dt><dd>{{ submission.created_at|dt }}</dd></div>
+            {% if submission.reviewed_at %}<div><dt>Reviewed</dt><dd>{{ submission.reviewed_at|dt }}</dd></div>{% endif %}
+          </dl>
+          {% if submission.review_note %}<p class="panel-note">{{ submission.review_note }}</p>{% endif %}
+
+          {% if submission.status in ['pending', 'pending_review'] %}
+            <div class="review-actions">
+              <form method="post" action="/admin/submissions/{{ submission.id }}/approve"
+                    onsubmit="return confirm('Approve this payment and mark the invoice paid?');">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <input type="text" name="note" placeholder="Approval note (optional)" maxlength="500">
+                <button type="submit" class="primary-button inline">Approve payment</button>
+              </form>
+              <form method="post" action="/admin/submissions/{{ submission.id }}/reject"
+                    onsubmit="return confirm('Reject this submission? The invoice returns to awaiting payment.');">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <input type="text" name="note" placeholder="Reason for rejection" maxlength="500">
+                <button type="submit" class="secondary-button">Reject</button>
+              </form>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-note">The customer has not submitted a transaction ID yet.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><h2>SMS evidence</h2></div>
+  {% if sms_events %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Provider</th><th>Sender ID</th><th>TrxID</th><th class="num">Amount</th><th>Parse</th><th>Match</th><th>Received</th></tr></thead>
+        <tbody>
+          {% for event in sms_events %}
+            <tr>
+              <td>{{ event.provider|provider_label }}</td>
+              <td>{{ event.sender_id }}</td>
+              <td>{{ event.transaction_id|mask_trx if event.transaction_id else '—' }}</td>
+              <td class="num">{{ event.amount_poisha|bdt if event.amount_poisha else '—' }}</td>
+              <td>{{ event.parse_status|status_label }}</td>
+              <td>{{ event.match_status|status_label }}{% if event.match_note %}<br><small>{{ event.match_note }}</small>{% endif %}</td>
+              <td>{{ event.received_at|dt }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">No SMS matches these transaction IDs yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

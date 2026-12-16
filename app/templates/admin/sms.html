@@ -1,0 +1,60 @@
+{% extends "admin/layout.html" %}
+{% block title %}SMS events · AmarPay{% endblock %}
+{% block admin_content %}
+<section class="admin-heading">
+  <div>
+    <p class="eyebrow">Phone signals</p>
+    <h1>SMS events</h1>
+    <p>Raw messages are not stored. Only parsed fields, a message hash, and the match result are kept.</p>
+  </div>
+</section>
+
+<section class="panel">
+  {% if events %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Received</th>
+            <th>Provider</th>
+            <th>Sender ID</th>
+            <th>TrxID</th>
+            <th class="num">Amount</th>
+            <th>Parse</th>
+            <th>Match</th>
+            <th>Invoice</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for event in events %}
+            <tr>
+              <td>{{ event.received_at|dt }}</td>
+              <td>{{ event.provider|provider_label }}</td>
+              <td>{{ event.sender_id }}</td>
+              <td>{{ event.transaction_id|mask_trx if event.transaction_id else '—' }}</td>
+              <td class="num">{{ event.amount_poisha|bdt if event.amount_poisha else '—' }}</td>
+              <td>
+                {{ event.parse_status|status_label }}
+                {% if event.parse_error %}<br><small>{{ event.parse_error }}</small>{% endif %}
+              </td>
+              <td>
+                {{ event.match_status|status_label }}
+                {% if event.match_note %}<br><small>{{ event.match_note }}</small>{% endif %}
+              </td>
+              <td>
+                {% if event.matched_submission %}
+                  <a href="/admin/invoices/{{ event.matched_submission.invoice_id }}">
+                    {{ event.matched_submission.invoice.invoice_number }}
+                  </a>
+                {% else %}—{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-note">No SMS events yet.</p>
+  {% endif %}
+</section>
+{% endblock %}
