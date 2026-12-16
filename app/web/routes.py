@@ -184,7 +184,7 @@ def submit_payment(
     request: Request,
     token: str,
     account_id: int,
-    sender_number: str = Form(...),
+    sender_number: str = Form(""),
     transaction_id: str = Form(...),
     db: Session = Depends(get_db),
 ):
@@ -221,7 +221,9 @@ def submit_payment(
         )
 
     try:
-        sender = normalize_bd_phone(sender_number)
+        # The public form only asks for the TrxID. A sender number is still
+        # accepted from older clients and the API when it is supplied.
+        sender = normalize_bd_phone(sender_number) if sender_number.strip() else ""
         trx = normalize_transaction_id(transaction_id)
     except ValueError as exc:
         return templates.TemplateResponse(

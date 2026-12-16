@@ -2,7 +2,7 @@
 {% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, lock_icon %}
 {% block title %}Invoice {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
-{{ gateway_header(tag="Invoice", subtitle="Secure mobile payment", pill="SSL secured") }}
+{{ gateway_header(subtitle="Secure mobile payment") }}
 {{ invoice_summary(invoice) }}
 
 <div class="gateway-content">
@@ -45,10 +45,6 @@
           <div class="receipt-row">
             <span>Wallet</span>
             <strong>{{ latest_submission.payment_account|provider_label if latest_submission.payment_account else 'Wallet' }}</strong>
-          </div>
-          <div class="receipt-row">
-            <span>Sender</span>
-            <strong class="mono">{{ latest_submission.sender_number }}</strong>
           </div>
           <div class="receipt-row">
             <span>TrxID</span>

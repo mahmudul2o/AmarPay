@@ -1,4 +1,4 @@
-{% macro gateway_header(tag="Payment", subtitle="Simple & secure payments", pill="Secure") %}
+{% macro gateway_header(subtitle="Simple & secure payments") %}
 <header class="gateway-header">
   <div class="gateway-grid-overlay" aria-hidden="true"></div>
   <div class="gateway-header-row">
@@ -17,15 +17,8 @@
         </svg>
       </span>
       <span class="gateway-brand-text">
-        <span class="gateway-title">
-          AmarPay <span class="gateway-tag">{{ tag }}</span>
-        </span>
+        <span class="gateway-title">AmarPay</span>
         <span class="gateway-subtitle">{{ subtitle }}</span>
-      </span>
-    </div>
-    <div class="gateway-header-pills">
-      <span class="gateway-pill">
-        <span class="gateway-dot"></span> {{ pill }}
       </span>
     </div>
   </div>

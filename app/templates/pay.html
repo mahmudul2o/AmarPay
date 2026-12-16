@@ -2,7 +2,7 @@
 {% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, lock_icon %}
 {% block title %}Pay {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
-{{ gateway_header(tag="Payment", subtitle="Send money securely", pill="SSL secured") }}
+{{ gateway_header(subtitle="Send money securely") }}
 {{ invoice_summary(invoice) }}
 
 <div class="gateway-content">
@@ -82,28 +82,6 @@
     <form method="post" action="/i/{{ invoice.public_token }}/pay/{{ account.id }}"
           class="gateway-form" id="paymentConfirmForm">
       <div class="form-field">
-        <label for="sender_number">Your {{ account.provider|provider_label }} number</label>
-        <div class="input-wrap">
-          <span class="input-icon" aria-hidden="true">
-            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-            </svg>
-          </span>
-          <input
-            id="sender_number"
-            name="sender_number"
-            type="tel"
-            inputmode="numeric"
-            autocomplete="tel"
-            maxlength="11"
-            placeholder="01XXXXXXXXX"
-            value="{{ form.sender_number }}"
-            required
-          >
-        </div>
-      </div>
-
-      <div class="form-field">
         <label for="transaction_id">Transaction ID (TrxID)</label>
         <div class="input-wrap">
           <span class="input-icon" aria-hidden="true">
@@ -171,11 +149,6 @@
     function cleanTrx(value) {
       return (value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
     }
-
-    var senderInput = document.getElementById('sender_number');
-    senderInput.addEventListener('input', function () {
-      senderInput.value = senderInput.value.replace(/\D/g, '').slice(0, 11);
-    });
 
     trxInput.addEventListener('input', function () {
       trxInput.value = cleanTrx(trxInput.value);

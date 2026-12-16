@@ -27,6 +27,7 @@ def test_pay_page_shows_account_and_form(client, invoice_bundle):
     assert account.account_number in response.text
     assert "Transaction ID" in response.text
     assert "Confirm payment" in response.text
+    assert 'name="sender_number"' not in response.text
 
 
 def test_customer_submission_creates_pending_payment(client, db, invoice_bundle):
@@ -47,6 +48,22 @@ def test_customer_submission_creates_pending_payment(client, db, invoice_bundle)
     assert submission.transaction_id == "TRX123456"
     assert submission.sender_number == "01712345678"
     assert submission.status == SubmissionStatus.PENDING.value
+
+
+def test_customer_can_submit_with_only_a_transaction_id(client, db, invoice_bundle):
+    invoice, account = invoice_bundle
+    response = client.post(
+        f"/i/{invoice.public_token}/pay/{account.id}",
+        data={"transaction_id": "ONLYTRX123"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    db.expire_all()
+    submission = db.scalar(select(PaymentSubmission))
+    assert submission is not None
+    assert submission.sender_number == ""
+    assert submission.transaction_id == "ONLYTRX123"
 
 
 def test_invalid_phone_is_rejected(client, invoice_bundle):
