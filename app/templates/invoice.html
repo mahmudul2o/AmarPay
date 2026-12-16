@@ -1,89 +1,110 @@
-{% extends "base.html" %}
+{% extends "payment_base.html" %}
+{% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, lock_icon %}
 {% block title %}Invoice {{ invoice.invoice_number }} · AmarPay{% endblock %}
-{% block content %}
-<div class="invoice-shell">
-  <section class="invoice-card">
-    <div class="invoice-topline">
-      <div>
-        <p class="eyebrow">Invoice</p>
-        <h1>{{ invoice.invoice_number }}</h1>
-      </div>
-      <span class="status-pill status-{{ invoice.status }}">{{ invoice.status|status_label }}</span>
-    </div>
+{% block payment_content %}
+{{ gateway_header(tag="Invoice", subtitle="Secure mobile payment", pill="SSL secured") }}
+{{ invoice_summary(invoice) }}
 
-    <p class="client-line">For <strong>{{ invoice.client_name }}</strong></p>
-    <p class="invoice-description">{{ invoice.description }}</p>
+<div class="gateway-content">
+  {% if invoice.status == 'paid' %}
+    <section class="gateway-card status-card">
+      <span class="status-icon status-icon-success" aria-hidden="true">
+        <svg fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+      </span>
+      <span class="status-badge status-badge-success">Payment received</span>
+      <h1 class="status-title">This invoice is paid.</h1>
+      <p class="status-copy">
+        Thank you.
+        {% if latest_submission %}
+          Transaction <strong>{{ latest_submission.transaction_id|mask_trx }}</strong> was verified.
+        {% endif %}
+      </p>
+      <a class="gateway-button" href="/i/{{ invoice.public_token }}/receipt">View receipt</a>
+    </section>
 
-    <div class="amount-block">
-      <span class="amount">{{ invoice.amount_poisha|bdt }}</span>
-      <span class="currency-note">Bangladeshi Taka</span>
-    </div>
+  {% elif invoice.status in ['payment_submitted', 'pending_review'] %}
+    <section class="gateway-card status-card">
+      <span class="status-icon status-icon-pending" aria-hidden="true">
+        <svg fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path stroke-linecap="round" d="M12 7v5l3 2" />
+        </svg>
+      </span>
+      <span class="status-badge status-badge-pending">Submitted for verification</span>
+      <h1 class="status-title">Checking your payment</h1>
+      <p class="status-copy">
+        We have your transaction ID and are waiting for the matching wallet SMS.
+        If the amount or sender does not match, the owner will review it.
+        This page refreshes automatically.
+      </p>
 
-    <div class="meta-grid">
-      <div>
-        <span class="meta-label">Issued</span>
-        <strong>{{ invoice.issue_date.strftime('%d %b %Y') }}</strong>
-      </div>
-      <div>
-        <span class="meta-label">Due</span>
-        <strong>{{ invoice.due_date.strftime('%d %b %Y') if invoice.due_date else 'On receipt' }}</strong>
-      </div>
-      <div>
-        <span class="meta-label">Currency</span>
-        <strong>{{ invoice.currency }}</strong>
-      </div>
-    </div>
-
-    {% if invoice.status == 'paid' %}
-      <div class="notice notice-success">
-        <strong>Payment received.</strong>
-        <span>
-          This invoice is paid.
-          {% if latest_submission %}Transaction {{ latest_submission.transaction_id|mask_trx }} was verified.{% endif %}
-        </span>
-        <a class="secondary-button receipt-link" href="/i/{{ invoice.public_token }}/receipt">View receipt</a>
-      </div>
-    {% elif invoice.status in ['payment_submitted', 'pending_review'] %}
-      <div class="notice notice-warning">
-        <strong>Payment submitted — checking now.</strong>
-        <span>
-          We have your transaction ID and are waiting for the matching wallet SMS.
-          If the amount or sender does not match, the owner will review it.
-        </span>
-      </div>
-    {% elif invoice.status == 'cancelled' %}
-      <div class="notice notice-muted">
-        <strong>This invoice is cancelled.</strong>
-        <span>Please contact the business if you think this is a mistake.</span>
-      </div>
-    {% endif %}
-  </section>
-
-  {% if invoice.status in ['awaiting_payment', 'overdue'] %}
-    <section class="payment-section">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">Step 1</p>
-          <h2>Choose a payment method</h2>
+      {% if latest_submission %}
+        <div class="receipt-summary">
+          <div class="receipt-row">
+            <span>Wallet</span>
+            <strong>{{ latest_submission.payment_account|provider_label if latest_submission.payment_account else 'Wallet' }}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>Sender</span>
+            <strong class="mono">{{ latest_submission.sender_number }}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>TrxID</span>
+            <strong class="mono">{{ latest_submission.transaction_id }}</strong>
+          </div>
+          <div class="receipt-row">
+            <span>Submitted</span>
+            <strong>{{ latest_submission.created_at|dt }}</strong>
+          </div>
         </div>
-        <p>Pay the exact amount, then submit the transaction ID on the next page.</p>
+      {% endif %}
+
+      <a class="gateway-button gateway-button-ghost" href="/i/{{ invoice.public_token }}">Refresh now</a>
+    </section>
+
+  {% elif invoice.status == 'cancelled' %}
+    <section class="gateway-card status-card">
+      <span class="status-icon status-icon-muted" aria-hidden="true">
+        <svg fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path stroke-linecap="round" d="M8 12h8" />
+        </svg>
+      </span>
+      <span class="status-badge status-badge-muted">Cancelled</span>
+      <h1 class="status-title">This invoice is cancelled.</h1>
+      <p class="status-copy">Please contact the business if you think this is a mistake.</p>
+    </section>
+
+  {% else %}
+    <section class="gateway-card">
+      <div class="gateway-card-head">
+        <h1 class="gateway-card-title">Choose mobile banking</h1>
+        <p class="gateway-card-sub">Select a gateway below to open its payment screen.</p>
       </div>
 
       {% if accounts %}
-        <div class="method-grid">
+        <div class="gateway-choice-grid">
           {% for account in accounts %}
-            <a class="method-card" href="/i/{{ invoice.public_token }}/pay/{{ account.id }}">
-              <span class="wallet-icon wallet-{{ account.provider }}">{{ account.provider[:1]|upper }}</span>
-              <span class="method-copy">
-                <strong>{{ account.provider|provider_label }}</strong>
-                <small>{{ account.label }}</small>
+            <a class="gateway-choice gateway-choice-{{ account.provider }}"
+               href="/i/{{ invoice.public_token }}/pay/{{ account.id }}">
+              <span class="gateway-choice-top">
+                <span class="provider-logo">{{ provider_logo(account) }}</span>
+                <span class="gateway-type-pill">{{ account.account_type|title }}</span>
               </span>
-              <span class="method-arrow" aria-hidden="true">→</span>
+              <span class="gateway-choice-bottom">
+                <span class="gateway-name-block">
+                  <span class="gateway-name">{{ account.provider|provider_label }}</span>
+                  <span class="gateway-label">{{ account.label }}</span>
+                </span>
+                <span class="gateway-cue">Select →</span>
+              </span>
             </a>
           {% endfor %}
         </div>
       {% else %}
-        <div class="empty-state">
+        <div class="gateway-empty">
           <strong>No payment methods are active.</strong>
           <span>The owner needs to add a wallet account before this invoice can be paid.</span>
         </div>
@@ -91,10 +112,10 @@
     </section>
   {% endif %}
 
-  <p class="security-note">
-    This page never asks for your wallet PIN, OTP, or banking password.
-    Only send money to the account shown after you choose a method.
-  </p>
+  <footer class="gateway-safety">
+    {{ lock_icon() }}
+    <span>Never share your mobile banking PIN or OTP with anyone.</span>
+  </footer>
 </div>
 {% endblock %}
 

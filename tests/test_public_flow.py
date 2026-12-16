@@ -14,7 +14,7 @@ def test_invoice_page_lists_payment_methods(client, invoice_bundle):
     response = client.get(f"/i/{invoice.public_token}")
 
     assert response.status_code == 200
-    assert "Choose a payment method" in response.text
+    assert "Choose mobile banking" in response.text
     assert "bKash" in response.text
     assert account.account_number not in response.text
 
@@ -26,7 +26,7 @@ def test_pay_page_shows_account_and_form(client, invoice_bundle):
     assert response.status_code == 200
     assert account.account_number in response.text
     assert "Transaction ID" in response.text
-    assert "Confirm your payment" in response.text
+    assert "Confirm payment" in response.text
 
 
 def test_customer_submission_creates_pending_payment(client, db, invoice_bundle):
@@ -212,6 +212,6 @@ def test_receipt_shows_the_payment(client, db, invoice_bundle):
 
     assert response.status_code == 200
     assert "Payment receipt" in response.text
-    assert "Total paid" in response.text
+    assert "Amount" in response.text
     assert "৳1,500.00" in response.text
     assert "Manual payment" in response.text

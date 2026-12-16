@@ -1,0 +1,64 @@
+{% macro gateway_header(tag="Payment", subtitle="Simple & secure payments", pill="Secure") %}
+<header class="gateway-header">
+  <div class="gateway-grid-overlay" aria-hidden="true"></div>
+  <div class="gateway-header-row">
+    <div class="gateway-brand">
+      <span class="gateway-logo" aria-hidden="true">
+        <svg viewBox="0 0 36 36" fill="none">
+          <defs>
+            <linearGradient id="amarpayLogoGrad" x1="5" y1="5" x2="31" y2="31" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0F172A" />
+              <stop offset="55%" stop-color="#1E3A8A" />
+              <stop offset="100%" stop-color="#2563EB" />
+            </linearGradient>
+          </defs>
+          <path d="M18 4L30 18L18 32L6 18L18 4Z" fill="url(#amarpayLogoGrad)" />
+          <path d="M14.5 13.5L22.5 18L14.5 22.5V13.5Z" fill="#FFFFFF" />
+        </svg>
+      </span>
+      <span class="gateway-brand-text">
+        <span class="gateway-title">
+          AmarPay <span class="gateway-tag">{{ tag }}</span>
+        </span>
+        <span class="gateway-subtitle">{{ subtitle }}</span>
+      </span>
+    </div>
+    <div class="gateway-header-pills">
+      <span class="gateway-pill">
+        <span class="gateway-dot"></span> {{ pill }}
+      </span>
+    </div>
+  </div>
+</header>
+{% endmacro %}
+
+{% macro invoice_summary(invoice) %}
+<div class="invoice-summary-wrap">
+  <div class="invoice-summary">
+    <div class="invoice-summary-left">
+      <span class="invoice-number-pill">#{{ invoice.invoice_number }}</span>
+      <span class="invoice-total-label">Amount payable</span>
+    </div>
+    <div class="invoice-summary-right">
+      <span class="invoice-total-amount">{{ invoice.amount_poisha|bdt }}</span>
+      <span class="invoice-total-hint">Send the exact amount</span>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro provider_logo(account) %}
+{% if account.provider in ['bkash', 'nagad', 'rocket', 'upay'] %}
+  <img src="/static/logos/{{ account.provider }}.png"
+       alt="{{ account.provider|provider_label }} logo" loading="eager">
+{% else %}
+  <span class="logo-letter">{{ account.provider[:1]|upper }}</span>
+{% endif %}
+{% endmacro %}
+
+{% macro lock_icon() %}
+<svg class="inline-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+  <path stroke-linecap="round" stroke-linejoin="round"
+        d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+</svg>
+{% endmacro %}

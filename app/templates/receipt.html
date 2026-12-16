@@ -1,77 +1,61 @@
-{% extends "base.html" %}
+{% extends "payment_base.html" %}
+{% from "_payment_parts.html" import gateway_header, invoice_summary %}
 {% block title %}Receipt {{ invoice.invoice_number }} · AmarPay{% endblock %}
-{% block content %}
-<div class="receipt-shell">
-  <section class="receipt-card">
-    <header class="receipt-header">
-      <div class="receipt-brand">
-        <span class="brand-mark">A</span>
-        <div>
-          <strong>AmarPay</strong>
-          <small>Payment receipt</small>
-        </div>
-      </div>
-      <span class="receipt-stamp">Paid</span>
-    </header>
+{% block payment_content %}
+{{ gateway_header(tag="Receipt", subtitle="Payment confirmation", pill="Paid") }}
+{{ invoice_summary(invoice) }}
 
-    <div class="receipt-title">
-      <p class="eyebrow">Receipt</p>
-      <h1>{{ invoice.invoice_number }}</h1>
-    </div>
+<div class="gateway-content">
+  <section class="gateway-card status-card">
+    <span class="status-icon status-icon-success" aria-hidden="true">
+      <svg fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    </span>
+    <span class="status-badge status-badge-success">Paid</span>
+    <span class="receipt-kicker">Payment receipt</span>
+    <h1 class="status-title">{{ invoice.invoice_number }}</h1>
+    <p class="status-copy">{{ invoice.description }}</p>
 
-    <div class="receipt-parties">
-      <div>
+    <div class="receipt-summary">
+      <div class="receipt-row">
         <span>Billed to</span>
         <strong>{{ invoice.client_name }}</strong>
       </div>
-      <div>
+      <div class="receipt-row">
         <span>Paid on</span>
         <strong>{{ paid_at|dt }}</strong>
       </div>
-    </div>
-
-    <table class="receipt-lines">
-      <thead>
-        <tr><th>Description</th><th class="num">Amount</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>{{ invoice.description }}</td>
-          <td class="num">{{ invoice.amount_poisha|bdt }}</td>
-        </tr>
-      </tbody>
-      <tfoot>
-        <tr><td>Total paid</td><td class="num">{{ invoice.amount_poisha|bdt }}</td></tr>
-      </tfoot>
-    </table>
-
-    <dl class="receipt-meta">
-      <div>
-        <dt>Method</dt>
-        <dd>
+      <div class="receipt-row">
+        <span>Amount</span>
+        <strong>{{ invoice.amount_poisha|bdt }}</strong>
+      </div>
+      <div class="receipt-row">
+        <span>Method</span>
+        <strong>
           {% if account %}
             {{ account.provider|provider_label }} · {{ account.label }}
           {% else %}
             Manual payment
           {% endif %}
-        </dd>
+        </strong>
       </div>
-      <div>
-        <dt>Reference</dt>
-        <dd>{{ submission.transaction_id|mask_trx if submission else '—' }}</dd>
+      <div class="receipt-row">
+        <span>Reference</span>
+        <strong class="mono">{{ submission.transaction_id|mask_trx if submission else '—' }}</strong>
       </div>
-      <div>
-        <dt>Currency</dt>
-        <dd>{{ invoice.currency }}</dd>
+      <div class="receipt-row">
+        <span>Currency</span>
+        <strong>{{ invoice.currency }}</strong>
       </div>
-    </dl>
-
-    <div class="receipt-actions">
-      <button type="button" class="primary-button inline" onclick="window.print()">Print receipt</button>
-      <a class="secondary-button" href="/i/{{ invoice.public_token }}">Back to invoice</a>
     </div>
 
-    <p class="receipt-note">
+    <div class="receipt-actions">
+      <button type="button" class="gateway-button" onclick="window.print()">Print receipt</button>
+      <a class="gateway-button gateway-button-ghost" href="/i/{{ invoice.public_token }}">Back to invoice</a>
+    </div>
+
+    <p class="gateway-receipt-note">
       This confirms a payment recorded by the business. It is not a tax invoice.
       AmarPay never asks for your wallet PIN, OTP, or banking password.
     </p>
