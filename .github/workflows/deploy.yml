@@ -26,6 +26,8 @@ jobs:
           pip install ruff
       - name: Lint
         run: ruff check app tests
+      - name: Type check
+        run: mypy app
       - name: Check migrations
         env:
           DATABASE_URL: sqlite:///./ci.db

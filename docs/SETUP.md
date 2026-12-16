@@ -86,9 +86,18 @@ If a review is waiting, `list-reviews` prints the queue in the terminal:
 
 ```bash
 .venv/bin/python -m pytest -q
+.venv/bin/ruff check app tests
+.venv/bin/mypy app
 ```
 
-The test suite uses in-memory SQLite; production stays on MySQL. The HTTP smoke test can also run on SQLite with `DATABASE_URL=sqlite:///./dev.db`.
+The test suite uses in-memory SQLite; production stays on MySQL.
+
+Back up the configured database (MySQL dump or SQLite copy, written owner-only):
+
+```bash
+.venv/bin/python scripts/backup_db.py
+# or: AMARPAY_BACKUP_DIR=/home/USER/backups .venv/bin/python scripts/backup_db.py
+``` The HTTP smoke test can also run on SQLite with `DATABASE_URL=sqlite:///./dev.db`.
 
 ### 5. Create a device token, wallet account, and invoice
 

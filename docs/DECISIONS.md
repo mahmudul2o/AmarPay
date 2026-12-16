@@ -20,7 +20,7 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-15 | Android device | Confirmed | Android 14 now; app targets Android 11+ so it can move to another phone later. |
 | 2026-12-15 | SMS samples | Partial | bKash and Nagad real formats covered with fake fixtures. Rocket and Upay messages still needed. |
 | 2026-12-15 | Raw SMS retention | Open | Delete after parsing, or keep encrypted for a short dispute window? |
-| 2026-12-15 | Notifications | Open | Email, Telegram, or both. |
+| 2026-12-15 | Notifications | Partial | Email over SMTP is implemented (`ADMIN_EMAIL` enables it); Telegram is still open. |
 | 2026-12-15 | App distribution | Open | Personal sideloaded APK or Play Store (SMS permission restrictions may prevent approval). |
 | 2026-12-15 | Repository visibility | Deferred | Owner will make it private later. Until then, no secrets, real wallet numbers, SMS samples, or customer data in Git. |
 | 2026-12-16 | Android networking | Confirmed | Built-in `HttpURLConnection` + `org.json`; no OkHttp/Retrofit dependency for a single endpoint. |
@@ -35,6 +35,9 @@ Record confirmed choices here so the local project and GitHub stay in sync.
 | 2026-12-16 | Device provisioning | Confirmed | The main website registers phones through the API and receives a device token. The phone never holds an API key; the token can only upload SMS. |
 | 2026-12-16 | Hosting split | Confirmed | AmarPay runs on its own domain; the main website integrates over HTTPS using an API key. `BASE_URL` must point at that domain. |
 | 2026-12-16 | Phone pairing | Confirmed | The dashboard renders an `amarpay://pair?server=…&token=…` QR code. The app can scan it, paste the link, or open it as a deep link; manual server URL + device token entry stays available. Re-pairing rotates the token. |
+| 2026-12-16 | Amount review window | Confirmed | A near miss inside the window goes to the owner's review with the difference spelled out. It never auto-approves: auto-approval still requires an exact amount. |
+| 2026-12-16 | Overdue invoices | Confirmed | Past-due unpaid invoices are marked `overdue`; invoices with money in flight (`payment_submitted`, `pending_review`) are left alone. |
+| 2026-12-16 | Containerisation | Rejected | Docker is not part of this project. The stack stays cPanel/Passenger + MySQL. |
 | 2026-12-16 | Hosting | Confirmed | cPanel + Passenger at `pay.poricroma.store`, with MySQL on `localhost`. |
 | 2026-12-16 | Publishing | Confirmed | GitHub Actions "Publish" workflow (manual button or push to `main`) runs `scripts/deploy.sh` over SSH; cPanel Git Version Control can run the same script from `.cpanel.yml`. |
 | 2026-12-16 | Phone-side approval | Confirmed | The companion app may approve or reject a queued payment through `POST /api/v1/app/reviews/{id}/approve|reject` using its device token. The app adds a confirmation dialog, and the audit log records `device:<name>`. The backend still owns the ledger and the state change. |

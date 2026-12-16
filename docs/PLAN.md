@@ -1,6 +1,6 @@
 # Plan — SMS-Assisted Automatic Payment Approval (Bangladesh / BDT)
 
-**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app configured; QR pairing, background sync, balance verification, and TOTP MFA implemented in the working tree; bKash/Nagad SMS formats covered; live test payment and Rocket/Upay samples pending  
+**Status:** Backend, MySQL, owner admin UI, HTTP API, and Android app configured; QR pairing, background sync, balance verification, TOTP MFA, rate limiting, email alerts, backups, and a reconciliation report implemented; bKash/Nagad SMS formats covered; live test payment, restore drill, and Rocket/Upay samples pending  
 **Last updated:** 2026-12-16  
 **Working name:** AmarPay (ownership of the name not yet confirmed)
 
@@ -335,8 +335,8 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 
 ### Phase 5 — Hardening and live pilot
 
-- [ ] Threat-model review, rate limits, backups/restore drill, monitoring, alerts.
-- [ ] Daily reconciliation report.
+- [~] Threat-model review, rate limits, backups/restore drill, monitoring, alerts. (Rate limit on the payment form, a backup script, and email alerts exist; restore drill and monitoring do not.)
+- [~] Daily reconciliation report. (Basic `/admin/reconciliation` page exists; wallet-statement comparison is still manual.)
 - [x] Auto-approval kill switch (`AUTO_APPROVE` default plus an audited database override) and opt-in wallet balance delta verification (`BALANCE_VERIFY` / dashboard toggle).
 - [x] Scoped API keys and a server-to-server API for invoices and device provisioning.
 - [x] Companion app home screen with today's summary, SMS evidence, unmatched SMS alerts, invoice filtering/detail, and manual/offline decisions.
@@ -369,7 +369,6 @@ Using a personal bKash/Nagad/Rocket/Upay account to receive business payments ma
 1. Add the owner's real wallet accounts through `.venv/bin/python -m app.cli add-account …` (locally, never in chat).
 2. Create one small invoice in `/admin/invoices/new` and make a small self-payment to verify real SMS forwarding, matching, and approval.
 3. Collect Rocket and Upay samples, then add parser fixtures and tests.
-4. Add owner notifications and the daily reconciliation report.
-5. Add rate limiting/abuse protection on public invoice and API endpoints.
-6. Connect the main website to the API and test one live order end to end.
-7. Make the GitHub repository private before adding real account details.
+4. Run a backup restore drill and add monitoring for the Passenger app.
+5. Connect the main website to the API and test one live order end to end.
+6. Make the GitHub repository private before adding real account details.

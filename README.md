@@ -44,6 +44,8 @@ Implemented:
 - Owner admin app with session login, optional TOTP MFA with recovery codes (`/admin/security`), dashboard, invoice creation, invoice list/detail, wallet management (including last observed balance), manual review, SMS evidence, audit log, persisted auto-approval kill switch, and opt-in wallet balance delta verification.
 - Manual payment recording and printable customer receipts.
 - Scoped API keys and a server-to-server HTTP API for creating invoices, reading status, and provisioning devices.
+- Daily reconciliation report (`/admin/reconciliation`), paginated admin lists, and rate limiting on the public payment form.
+- Security headers, SMTP email alerts for payments that need review, and a MySQL/SQLite backup script.
 - Tests for parsing, invoice flow, exact matching, mismatches, duplicates, admin auth, review decisions, manual payments, receipts, API keys, and the kill switch.
 
 ### Owner admin
@@ -104,7 +106,7 @@ after a confirmation dialog, so every decision is recorded in the audit log.
 
 ### Verified so far
 
-- Backend test suite passes (109 tests, SQLite); Ruff and the CI migration check pass.
+- Backend test suite passes (131 tests, SQLite); Ruff, mypy, and the CI migration check pass.
 - MySQL 8/9 schema migrated, admin login tested over HTTP, and the live server runs on `http://127.0.0.1:8000` from `.env` credentials.
 - Live HTTP smoke test: invoice → customer submission → authenticated SMS event → invoice `paid` with a ledger entry.
 - Admin UI smoke test: login, dashboard, invoice creation, invoice filters/detail, review queue, SMS list, and audit page render with real template data.
@@ -126,8 +128,8 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Current limitations
 
-- No daily reconciliation report yet.
-- The public invoice submission form has no rate limiting yet.
+- The reconciliation report is a first pass; the wallet statement still has to be checked by hand.
+- Email alerts are best-effort and are not retried if delivery fails.
 - Real SMS fixtures exist for bKash (received/fee/balance wording) and Nagad (labelled Amount/Sender/Ref/TxnID format); Rocket and Upay samples are still needed.
 - The app allows cleartext HTTP for local testing over `adb reverse`. Use HTTPS before forwarding real SMS away from this machine.
 - The device token is encrypted with an Android Keystore key, but the phone itself is still the weakest link: anyone who unlocks it can approve payments.
