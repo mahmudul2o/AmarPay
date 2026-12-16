@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Invoice, LedgerEntry, PaymentSubmission
+from app.models import AuditLog, Invoice, LedgerEntry, PaymentSubmission, SmsEvent
 from app.models.enums import InvoiceStatus, SubmissionStatus
 
 
@@ -177,6 +177,22 @@ def record_manual_payment(
     )
     db.add(entry)
     invoice.status = InvoiceStatus.PAID.value
+
+    # A wallet SMS that arrived before the invoice was settled by hand stays
+    # "unmatched" forever otherwise, and the owner keeps chasing money that is
+    # already in the bank. Link it with the reference when it is a TrxID.
+    if reference:
+        link = db.scalar(
+            select(SmsEvent).where(
+                func.upper(SmsEvent.transaction_id) == reference.strip().upper(),
+                SmsEvent.match_status != "matched",
+            )
+        )
+        if link is not None:
+            link.matched_invoice_id = invoice.id
+            link.matched_submission_id = None
+            link.match_status = "matched"
+            link.match_note = f"Linked to {invoice.invoice_number} by manual payment."
 
     record_audit(
         db,

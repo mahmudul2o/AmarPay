@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from app.models import Invoice, PaymentSubmission
+from sqlalchemy import select
+
+from app.models import AuditLog, Invoice, PaymentSubmission
 from app.models.enums import InvoiceStatus, SubmissionStatus
 from app.services.invoices import create_device
 
@@ -159,3 +161,311 @@ def test_approval_is_written_to_the_audit_log(
         select(AuditLog).where(AuditLog.action == "submission.approved")
     ).one()
     assert entry.actor == "device:Test phone"
+
+
+def _auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _sms(client, token: str, message: str, sender_id: str = "bKash"):
+    response = client.post(
+        "/api/v1/sms/events",
+        headers=_auth(token),
+        json={"sender_id": sender_id, "message": message},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _paid_message(amount: str = "1,500.00", balance: str = "2,000.00") -> str:
+    return (
+        f"You have received Tk {amount} from 01712345678. TrxID TRX123456. "
+        f"Your new balance is Tk {balance}."
+    )
+
+
+def test_review_card_shows_the_sms_evidence(client, db, device_token, invoice_bundle):
+    from app.services.settings_store import set_setting
+
+    set_setting(db, "auto_approve", "false")
+    db.commit()
+    _submission(db, invoice_bundle)
+    _sms(client, device_token, _paid_message())
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+    evidence = body["reviews"][0]["evidence"]
+
+    assert evidence["sms_found"] is True
+    assert evidence["sms"]["amount_bdt"] == "1500.00"
+    assert evidence["sms"]["balance_bdt"] == "2000.00"
+    assert evidence["sms"]["transaction_id"] == "TRX123456"
+    assert evidence["amount_difference_poisha"] == 0
+    assert evidence["sender_matches"] is True
+
+
+def test_review_card_says_when_no_sms_arrived(client, db, device_token, invoice_bundle):
+    _submission(db, invoice_bundle)
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+
+    evidence = body["reviews"][0]["evidence"]
+    assert evidence["sms_found"] is False
+    assert evidence["sms"] is None
+
+
+def test_review_card_spells_out_the_amount_difference(
+    client, db, device_token, invoice_bundle
+):
+    invoice, account = invoice_bundle
+    submission = PaymentSubmission(
+        invoice_id=invoice.id,
+        payment_account_id=account.id,
+        sender_number="01712345678",
+        transaction_id="TRX123456",
+        amount_poisha=149950,
+        status=SubmissionStatus.PENDING.value,
+    )
+    db.add(submission)
+    db.commit()
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+    evidence = body["reviews"][0]["evidence"]
+
+    assert evidence["amount_difference_poisha"] == -50
+    assert evidence["amount_difference_bdt"] == "-0.50"
+
+
+def test_unmatched_sms_is_surfaced_and_counted(client, db, device_token, invoice_bundle):
+    _sms(client, device_token, _paid_message())
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+
+    assert body["summary"]["unmatched_count"] == 1
+    assert body["unmatched"][0]["transaction_id"] == "TRX123456"
+    assert body["unmatched"][0]["amount_bdt"] == "1500.00"
+
+
+def test_matched_sms_is_not_listed_as_unmatched(client, db, device_token, invoice_bundle):
+    _submission(db, invoice_bundle)
+    _sms(client, device_token, _paid_message())
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+
+    assert body["unmatched"] == []
+    assert body["summary"]["unmatched_count"] == 0
+
+
+def test_invoice_detail_lists_submissions_and_sms(client, db, device_token, invoice_bundle):
+    invoice, _account = invoice_bundle
+    _submission(db, invoice_bundle)
+    _sms(client, device_token, _paid_message())
+
+    response = client.get(
+        f"/api/v1/app/invoices/{invoice.invoice_number}", headers=_auth(device_token)
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["invoice"]["invoice_number"] == invoice.invoice_number
+    assert body["invoice"]["pay_url"].endswith(f"/i/{invoice.public_token}")
+    assert body["invoice"]["submissions"][0]["transaction_id"] == "TRX123456"
+    assert body["sms_events"][0]["transaction_id"] == "TRX123456"
+
+
+def test_invoice_detail_unknown_number_is_404(client, db, device_token):
+    response = client.get("/api/v1/app/invoices/INV-NOPE", headers=_auth(device_token))
+
+    assert response.status_code == 404
+
+
+def test_phone_can_record_a_cash_payment(client, db, device_token, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/manual-payment",
+        headers=_auth(device_token),
+        json={"method": "cash", "note": "Handed over at the office"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["invoice_status"] == InvoiceStatus.PAID.value
+    assert body["recorded_by"] == "device:Test phone"
+
+    db.expire_all()
+    assert db.get(Invoice, invoice.id).status == InvoiceStatus.PAID.value
+
+
+def test_manual_payment_with_reference_clears_the_unmatched_sms(
+    client, db, device_token, invoice_bundle
+):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    db.commit()
+    _sms(client, device_token, _paid_message())
+
+    assert client.get("/api/v1/app/overview", headers=_auth(device_token)).json()[
+        "summary"
+    ]["unmatched_count"] == 1
+
+    client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/manual-payment",
+        headers=_auth(device_token),
+        json={"method": "wallet", "reference": "trx123456"},
+    )
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+    assert body["summary"]["unmatched_count"] == 0
+    assert body["unmatched"] == []
+
+    detail = client.get(
+        f"/api/v1/app/invoices/{invoice.invoice_number}", headers=_auth(device_token)
+    ).json()
+    assert detail["invoice"]["manual_payments"][0]["description"].startswith(
+        "Manual payment"
+    )
+    assert detail["sms_events"][0]["match_note"].startswith("Linked to")
+
+
+def test_manual_payment_rejects_an_unknown_method(client, db, device_token, invoice_bundle):
+    invoice, _account = invoice_bundle
+
+    response = client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/manual-payment",
+        headers=_auth(device_token),
+        json={"method": "crypto"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_manual_payment_on_a_paid_invoice_is_a_conflict(
+    client, db, device_token, invoice_bundle
+):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAID.value
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/app/invoices/{invoice.invoice_number}/manual-payment",
+        headers=_auth(device_token),
+        json={"method": "cash"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_invoice_list_can_be_filtered_by_status(client, db, device_token, invoice_bundle):
+    invoice, _account = invoice_bundle
+    invoice.status = InvoiceStatus.PAID.value
+    db.commit()
+    from app.services.invoices import create_invoice
+
+    open_invoice = create_invoice(
+        db, client_name="Second", description="Still open", amount_poisha=5000
+    )
+    open_invoice.status = InvoiceStatus.AWAITING_PAYMENT.value
+    db.commit()
+
+    paid = client.get(
+        "/api/v1/app/overview?status=paid", headers=_auth(device_token)
+    ).json()
+    open_only = client.get(
+        "/api/v1/app/overview?status=open", headers=_auth(device_token)
+    ).json()
+
+    assert [item["invoice_number"] for item in paid["invoices"]] == [invoice.invoice_number]
+    assert [item["invoice_number"] for item in open_only["invoices"]] == [
+        open_invoice.invoice_number
+    ]
+
+
+def test_unknown_status_filter_is_rejected(client, db, device_token):
+    response = client.get(
+        "/api/v1/app/overview?status=banana", headers=_auth(device_token)
+    )
+
+    assert response.status_code == 400
+
+
+def test_invoice_paging_reports_more(client, db, device_token):
+    from app.services.invoices import create_invoice
+
+    for index in range(3):
+        create_invoice(
+            db, client_name=f"Client {index}", description="Page", amount_poisha=1000
+        )
+    db.commit()
+
+    first = client.get(
+        "/api/v1/app/overview?limit=2", headers=_auth(device_token)
+    ).json()
+
+    assert len(first["invoices"]) == 2
+    assert first["has_more"] is True
+    assert first["next_before_id"] is not None
+
+    second = client.get(
+        f"/api/v1/app/overview?limit=2&before_id={first['next_before_id']}",
+        headers=_auth(device_token),
+    ).json()
+
+    seen = {item["invoice_number"] for item in first["invoices"]}
+    assert len(second["invoices"]) == 1
+    assert second["invoices"][0]["invoice_number"] not in seen
+    assert second["has_more"] is False
+
+
+def test_summary_reports_today_collected(client, db, device_token, invoice_bundle):
+    submission = _submission(db, invoice_bundle)
+    client.post(
+        f"/api/v1/app/reviews/{submission.id}/approve", headers=_auth(device_token)
+    )
+
+    body = client.get("/api/v1/app/overview", headers=_auth(device_token)).json()
+
+    assert body["summary"]["collected_today_poisha"] == 150000
+    assert body["summary"]["collected_today_bdt"] == "1500.00"
+
+
+def test_phone_can_create_an_invoice(client, db, device_token):
+    response = client.post(
+        "/api/v1/app/invoices",
+        headers=_auth(device_token),
+        json={
+            "client_name": "Dhaka Designs",
+            "description": "Logo package",
+            "amount": "2500.50",
+            "client_phone": "01712345678",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["client_name"] == "Dhaka Designs"
+    assert body["amount_poisha"] == 250050
+    assert body["amount_bdt"] == "2500.50"
+    assert body["status"] == InvoiceStatus.AWAITING_PAYMENT.value
+    assert body["pay_url"].startswith("http")
+
+    entry = db.scalar(
+        select(AuditLog).where(AuditLog.action == "invoice.created_from_phone")
+    )
+    assert entry is not None
+    assert entry.actor == "device:Test phone"
+
+
+def test_phone_create_invoice_validates_amount(client, db, device_token):
+    response = client.post(
+        "/api/v1/app/invoices",
+        headers=_auth(device_token),
+        json={
+            "client_name": "Dhaka Designs",
+            "description": "Bad amount",
+            "amount": "-10",
+        },
+    )
+
+    assert response.status_code == 422
