@@ -39,11 +39,13 @@ img { max-width: 100%; }
    -------------------------------------------------------------------------- */
 
 .payment-body {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
+  overflow: hidden;
   font-family: var(--gw-font);
   font-size: 15px;
   line-height: 1.5;
@@ -57,7 +59,9 @@ img { max-width: 100%; }
 .payment-shell {
   width: 100%;
   max-width: 460px;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -68,7 +72,10 @@ img { max-width: 100%; }
 @media (min-width: 640px) {
   .payment-body { padding: 16px; }
   .payment-shell {
-    min-height: 760px;
+    height: min(760px, calc(100vh - 32px));
+    height: min(760px, calc(100dvh - 32px));
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     border: 1px solid #e5eaf1;
     border-radius: 28px;
     box-shadow: 0 24px 70px rgba(15, 23, 42, 0.12);
@@ -329,6 +336,9 @@ html[lang="en"] .only-bn { display: none !important; }
 
 .gateway-content {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -531,16 +541,18 @@ html[lang="en"] .only-bn { display: none !important; }
 .gateway-empty strong { color: #0f172a; font-size: 14px; }
 
 .gateway-safety {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin-top: auto;
-  padding: 4px 2px 10px;
+  padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px));
   text-align: center;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.5;
   color: #64748b;
+  background: var(--gw-surface);
 }
 
 .inline-icon {
@@ -1081,17 +1093,22 @@ html[lang="en"] .only-bn { display: none !important; }
 @media print {
   .payment-body {
     display: block;
+    height: auto;
     padding: 0;
+    overflow: visible;
     background: #ffffff;
   }
   .payment-shell {
     max-width: none;
-    min-height: 0;
+    height: auto;
+    max-height: none;
+    overflow: visible;
     border: none;
     border-radius: 0;
     box-shadow: none;
     background: #ffffff;
   }
+  .gateway-content { overflow: visible; }
   .gateway-header,
   .invoice-summary-wrap,
   .receipt-actions,
