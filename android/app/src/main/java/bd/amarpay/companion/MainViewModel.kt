@@ -65,6 +65,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var requireConfirmation by mutableStateOf(true)
         private set
+    var allowMetered by mutableStateOf(false)
+        private set
 
     var isConfigured by mutableStateOf(false)
         private set
@@ -152,6 +154,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 allowlist = settings.allowlist
                 autoUpload = settings.autoUpload
                 requireConfirmation = settings.requireConfirmation
+                allowMetered = settings.allowMetered
                 fieldsLoaded = true
             }
             isConfigured = settings.isConfigured
@@ -569,7 +572,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             confirmingPairing = true
             val result = withContext(Dispatchers.IO) {
-                PairingApi.exchange(config.serverUrl, code)
+                PairingApi.exchange(getApplication(), config.serverUrl, code)
             }
             confirmingPairing = false
             when (result) {
@@ -613,7 +616,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.isConfigured) {
             UploadScheduler.ensureWatchdog(app)
             if (settings.autoUpload) {
-                UploadScheduler.enqueue(app)
+                UploadScheduler.enqueue(app, allowMetered = settings.allowMetered)
             }
         }
         refreshStatus()
@@ -710,7 +713,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (settings.isConfigured) {
             UploadScheduler.ensureWatchdog(app)
             if (settings.autoUpload) {
-                UploadScheduler.enqueue(app)
+                UploadScheduler.enqueue(app, allowMetered = settings.allowMetered)
             }
         }
         refreshStatus()
@@ -743,7 +746,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         store.save(settings)
         isConfigured = true
-        UploadScheduler.enqueue(getApplication(), force = true)
+        UploadScheduler.enqueue(getApplication(), force = true, allowMetered = settings.allowMetered)
         notice = localizedApp().getString(R.string.notice_upload_started)
     }
 
@@ -785,5 +788,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         allowlist = allowlist,
         autoUpload = autoUpload,
         requireConfirmation = requireConfirmation,
+        allowMetered = allowMetered,
     )
 }

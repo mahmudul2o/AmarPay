@@ -55,7 +55,7 @@ object InboxScanner {
         }
 
         if (queued > 0 && settings.autoUpload && settings.isConfigured) {
-            UploadScheduler.enqueue(context)
+            UploadScheduler.enqueue(context, allowMetered = settings.allowMetered)
         }
         return ScanResult(matched, queued)
     }

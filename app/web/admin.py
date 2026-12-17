@@ -241,7 +241,7 @@ def login_submit(
         return _render_login(
             request, error="This sign-in form expired. Please try again.", next_url=next_url
         )
-    if login_locked(email, ip):
+    if login_locked(db, email, ip):
         return _render_login(
             request,
             error="Too many failed attempts. Wait 15 minutes and try again.",
@@ -251,7 +251,7 @@ def login_submit(
 
     user = authenticate(db, email, password)
     if user is None:
-        record_login_failure(email, ip)
+        record_login_failure(db, email, ip)
         return _render_login(
             request,
             error="Email or password is incorrect.",
@@ -259,7 +259,7 @@ def login_submit(
             status_code=400,
         )
 
-    clear_login_failures(email, ip)
+    clear_login_failures(db, email, ip)
     _session, raw_token = create_session(
         db, user, request, mfa_verified=not user.mfa_enabled
     )

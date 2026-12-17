@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import generate_session_token, hash_token, verify_password
 from app.db.session import get_db
-from app.models import AdminSession, AdminUser
+from app.models import AdminSession, AdminUser, LoginAttempt
 
 SESSION_COOKIE = "amarpay_admin"
 SESSION_HOURS = 12
@@ -22,7 +22,6 @@ LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SECONDS = 15 * 60
 MFA_PENDING_MINUTES = 10
 
-_login_failures: dict[str, list[float]] = {}
 _mfa_failures: dict[int, list[float]] = {}
 
 _settings = get_settings()
@@ -61,27 +60,71 @@ def check_login_token(token: str | None) -> bool:
     return True
 
 
-def _failure_key(email: str, ip: str | None) -> str:
-    return f"{(email or '').strip().lower()}|{ip or 'unknown'}"
+def _failure_window_start(now: datetime) -> datetime:
+    """Align to a 15-minute fixed window."""
+    return now.replace(
+        minute=(now.minute // 15) * 15, second=0, microsecond=0
+    )
 
 
-def login_locked(email: str, ip: str | None) -> bool:
-    now = time.time()
-    attempts = [
-        stamp
-        for stamp in _login_failures.get(_failure_key(email, ip), [])
-        if now - stamp < LOGIN_WINDOW_SECONDS
-    ]
-    _login_failures[_failure_key(email, ip)] = attempts
-    return len(attempts) >= LOGIN_MAX_FAILURES
+def login_locked(db: Session, email: str, ip: str | None) -> bool:
+    now = datetime.now(timezone.utc)
+    window_start = _failure_window_start(now)
+    cutoff = now - timedelta(seconds=LOGIN_WINDOW_SECONDS)
+    entry = db.scalar(
+        select(LoginAttempt).where(
+            LoginAttempt.email == email.strip().lower(),
+            LoginAttempt.ip == ip,
+            LoginAttempt.window_start == window_start,
+        )
+    )
+    if entry is None:
+        return False
+    if _as_utc(entry.last_attempt_at) < cutoff:
+        return False
+    return entry.attempt_count >= LOGIN_MAX_FAILURES
 
 
-def record_login_failure(email: str, ip: str | None) -> None:
-    _login_failures.setdefault(_failure_key(email, ip), []).append(time.time())
+def record_login_failure(db: Session, email: str, ip: str | None) -> None:
+    now = datetime.now(timezone.utc)
+    window_start = _failure_window_start(now)
+    entry = db.scalar(
+        select(LoginAttempt).where(
+            LoginAttempt.email == email.strip().lower(),
+            LoginAttempt.ip == ip,
+            LoginAttempt.window_start == window_start,
+        )
+    )
+    if entry is None:
+        db.add(
+            LoginAttempt(
+                email=email.strip().lower(),
+                ip=ip,
+                window_start=window_start,
+                attempt_count=1,
+                last_attempt_at=now,
+            )
+        )
+    else:
+        entry.attempt_count += 1
+        entry.last_attempt_at = now
+        db.add(entry)
+    db.commit()
 
 
-def clear_login_failures(email: str, ip: str | None) -> None:
-    _login_failures.pop(_failure_key(email, ip), None)
+def clear_login_failures(db: Session, email: str, ip: str | None) -> None:
+    now = datetime.now(timezone.utc)
+    window_start = _failure_window_start(now)
+    entry = db.scalar(
+        select(LoginAttempt).where(
+            LoginAttempt.email == email.strip().lower(),
+            LoginAttempt.ip == ip,
+            LoginAttempt.window_start == window_start,
+        )
+    )
+    if entry is not None:
+        db.delete(entry)
+        db.commit()
 
 
 def authenticate(db: Session, email: str, password: str) -> AdminUser | None:

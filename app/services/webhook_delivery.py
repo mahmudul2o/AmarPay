@@ -130,6 +130,7 @@ def _attempt_delivery(
         "X-AmarPay-Signature": delivery.signature or "",
         "X-AmarPay-Event": delivery.event_type,
         "X-AmarPay-Delivery": str(delivery.id),
+        "X-AmarPay-Timestamp": str(int(_utcnow().timestamp())),
     }
 
     try:

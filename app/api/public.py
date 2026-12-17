@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import ipaddress
+import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +14,13 @@ from sqlalchemy.orm import Session
 from app.api.auth import require_api_key
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models import ApiKey, Device, Invoice
+from app.models import (
+    ApiKey,
+    Device,
+    IdempotencyKey,
+    Invoice,
+    RateLimitEntry,
+)
 from app.models.enums import DeviceStatus, InvoiceStatus
 from app.schemas.api import (
     DeviceCreateRequest,
@@ -24,10 +33,136 @@ from app.services.invoices import (
     create_pairing_code,
     exchange_pairing_code,
     parse_amount,
+    start_payment_window,
 )
 from app.services.review import record_audit
 
 router = APIRouter(prefix="/api/v1", tags=["public-api"])
+
+_IDEMPOTENCY_HEADER = "idempotency-key"
+
+
+def _idempotency_get(db: Session, key: str) -> tuple[int, str] | None:
+    entry = db.scalar(select(IdempotencyKey).where(IdempotencyKey.key == key))
+    if entry is None:
+        return None
+    now = time.time()
+    if entry.expires_at.timestamp() <= now:
+        db.delete(entry)
+        db.flush()
+        return None
+    return entry.status_code, entry.body
+
+
+def _idempotency_set(
+    db: Session,
+    key: str,
+    status_code: int,
+    body: str,
+    ttl_seconds: int,
+) -> None:
+    existing = db.scalar(select(IdempotencyKey).where(IdempotencyKey.key == key))
+    if existing is not None:
+        existing.status_code = status_code
+        existing.body = body
+        existing.expires_at = datetime.now(timezone.utc) + timedelta(
+            seconds=ttl_seconds
+        )
+        db.add(existing)
+        return
+    db.add(
+        IdempotencyKey(
+            key=key,
+            status_code=status_code,
+            body=body,
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds),
+        )
+    )
+
+
+def _rate_limit_check(
+    db: Session,
+    key_prefix: str,
+    max_requests: int,
+    window_seconds: int,
+) -> None:
+    now = datetime.now(timezone.utc)
+    window_start = now.replace(
+        second=0, microsecond=0
+    ) - timedelta(seconds=now.second % window_seconds)
+    entry = db.scalar(
+        select(RateLimitEntry).where(
+            RateLimitEntry.key_prefix == key_prefix,
+            RateLimitEntry.window_start == window_start,
+        )
+    )
+    if entry is None:
+        db.add(
+            RateLimitEntry(
+                key_prefix=key_prefix,
+                window_start=window_start,
+                request_count=1,
+            )
+        )
+        return
+    if entry.request_count >= max_requests:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded. Max {max_requests} requests per {window_seconds} seconds.",
+        )
+    entry.request_count += 1
+    db.add(entry)
+
+
+def _check_ip_allowlist(
+    request: Request,
+    allowed_ips_str: str | None,
+) -> None:
+    if not allowed_ips_str:
+        return
+    client_host = request.client.host if request.client else ""
+    if not client_host:
+        return
+    try:
+        client_ip = ipaddress.ip_address(client_host)
+    except ValueError:
+        return
+    for raw in allowed_ips_str.split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            network = ipaddress.ip_network(raw, strict=False)
+            if client_ip in network:
+                return
+        except ValueError:
+            try:
+                single_ip = ipaddress.ip_address(raw)
+                if client_ip == single_ip:
+                    return
+            except ValueError:
+                continue
+    raise HTTPException(
+        status_code=403,
+        detail="Your IP address is not allowed to call this endpoint.",
+    )
+
+
+def _validate_amount_caps(
+    amount_poisha: int,
+    min_amount_poisha: int,
+    max_amount_poisha: int,
+) -> None:
+    if amount_poisha < min_amount_poisha:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Amount must be at least {min_amount_poisha} poisha.",
+        )
+    if amount_poisha > max_amount_poisha:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Amount must be at most {max_amount_poisha} poisha.",
+        )
 
 
 def _base_url() -> str:
@@ -95,10 +230,32 @@ def ping(key: ApiKey = Depends(require_api_key())) -> dict:
 
 @router.post("/invoices", status_code=201)
 def create_invoice_endpoint(
+    request: Request,
     payload: InvoiceCreateRequest,
     key: ApiKey = Depends(require_api_key("invoices:write")),
     db: Session = Depends(get_db),
 ):
+    settings = get_settings()
+
+    # --- IP allowlisting ---
+    _check_ip_allowlist(request, settings.allowed_api_ips)
+
+    # --- Idempotency key ---
+    idempotency_key = request.headers.get(_IDEMPOTENCY_HEADER) or payload.idempotency_key
+    if idempotency_key:
+        cached = _idempotency_get(db, idempotency_key)
+        if cached is not None:
+            status_code, body = cached
+            return JSONResponse(content=body, status_code=status_code)
+
+    # --- Rate limiting per API key ---
+    _rate_limit_check(
+        db=db,
+        key_prefix=key.prefix,
+        max_requests=settings.rate_limit_requests_per_minute,
+        window_seconds=settings.rate_limit_window_seconds,
+    )
+
     if (payload.amount is None) == (payload.amount_poisha is None):
         raise HTTPException(
             status_code=422,
@@ -114,11 +271,28 @@ def create_invoice_endpoint(
         assert payload.amount_poisha is not None
         amount_poisha = payload.amount_poisha
 
+    # --- Invoice amount caps ---
+    _validate_amount_caps(
+        amount_poisha,
+        settings.min_amount_poisha,
+        settings.max_amount_poisha,
+    )
+
     external_id = payload.external_id.strip() if payload.external_id else None
     if external_id:
         existing = db.scalar(select(Invoice).where(Invoice.external_id == external_id))
         if existing is not None:
-            return JSONResponse(_invoice_payload(existing), status_code=200)
+            response = JSONResponse(_invoice_payload(existing), status_code=200)
+            if idempotency_key:
+                _idempotency_set(
+                    db,
+                    idempotency_key,
+                    200,
+                    bytes(response.body).decode(),
+                    settings.idempotency_key_ttl_minutes * 60,
+                )
+                db.commit()
+            return response
 
     try:
         invoice = create_invoice(
@@ -152,11 +326,32 @@ def create_invoice_endpoint(
         if external_id:
             existing = db.scalar(select(Invoice).where(Invoice.external_id == external_id))
             if existing is not None:
-                return JSONResponse(_invoice_payload(existing), status_code=200)
+                response = JSONResponse(_invoice_payload(existing), status_code=200)
+                if idempotency_key:
+                    _idempotency_set(
+                        db,
+                        idempotency_key,
+                        200,
+                        bytes(response.body).decode(),
+                        settings.idempotency_key_ttl_minutes * 60,
+                    )
+                    db.commit()
+                return response
         raise
 
     db.refresh(invoice)
-    return JSONResponse(_invoice_payload(invoice), status_code=201)
+    start_payment_window(invoice)
+    response = JSONResponse(_invoice_payload(invoice), status_code=201)
+    if idempotency_key:
+        _idempotency_set(
+            db,
+            idempotency_key,
+            201,
+            bytes(response.body).decode(),
+            settings.idempotency_key_ttl_minutes * 60,
+        )
+        db.commit()
+    return response
 
 
 @router.get("/invoices")

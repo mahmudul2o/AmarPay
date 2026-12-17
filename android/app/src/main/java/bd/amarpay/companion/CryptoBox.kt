@@ -12,6 +12,11 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Encrypts small secrets (the device token and queued wallet SMS) with an
  * app-bound AES-256-GCM key stored in the Android Keystore.
+ *
+ * Each encrypted value is prefixed with ``enc:v<version>:`` so the app can
+ * rotate the wrapping key in the future: values encrypted under an older
+ * version are still decryptable, and newly written values use the current
+ * version.
  */
 object CryptoBox {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -19,7 +24,8 @@ object CryptoBox {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
-    private const val PREFIX = "enc:v1:"
+    private const val CURRENT_VERSION = 1
+    private const val PREFIX = "enc:v$CURRENT_VERSION:"
 
     fun encrypt(plaintext: String): String {
         if (plaintext.isEmpty()) return ""
@@ -35,11 +41,18 @@ object CryptoBox {
 
     fun decryptOrNull(stored: String?): String? {
         if (stored.isNullOrEmpty()) return ""
-        if (!stored.startsWith(PREFIX)) {
+        val version = stored.substringBeforeLast(":").removePrefix("enc:v").toIntOrNull()
+        val payload = if (version != null && version != CURRENT_VERSION) {
+            // Older format: strip the "enc:v<N>:" prefix
+            stored.substringAfterLast(":")
+        } else if (stored.startsWith(PREFIX)) {
+            stored.removePrefix(PREFIX)
+        } else {
+            // Legacy unencrypted value
             return stored
         }
         return runCatching {
-            val combined = Base64.decode(stored.removePrefix(PREFIX), Base64.NO_WRAP)
+            val combined = Base64.decode(payload, Base64.NO_WRAP)
             if (combined.size <= IV_BYTES) return null
             val iv = combined.copyOfRange(0, IV_BYTES)
             val ciphertext = combined.copyOfRange(IV_BYTES, combined.size)
@@ -49,7 +62,9 @@ object CryptoBox {
         }.getOrNull()
     }
 
-    fun isEncrypted(stored: String?): Boolean = stored != null && stored.startsWith(PREFIX)
+    fun isEncrypted(stored: String?): Boolean = stored != null && stored.startsWith("enc:v")
+
+    fun currentVersion(): Int = CURRENT_VERSION
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

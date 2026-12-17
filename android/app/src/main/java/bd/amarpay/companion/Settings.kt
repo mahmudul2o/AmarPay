@@ -67,6 +67,7 @@ data class AppSettings(
     val allowlist: String = DEFAULT_ALLOWLIST,
     val autoUpload: Boolean = true,
     val requireConfirmation: Boolean = true,
+    val allowMetered: Boolean = false,
 ) {
     val normalizedServerUrl: String
         get() = serverUrl.trim().trimEnd('/')
@@ -124,6 +125,7 @@ class SettingsStore(context: Context) {
             allowlist = prefs.getString(KEY_ALLOWLIST, AppSettings.DEFAULT_ALLOWLIST).orEmpty(),
             autoUpload = prefs.getBoolean(KEY_AUTO_UPLOAD, true),
             requireConfirmation = prefs.getBoolean(KEY_REQUIRE_CONFIRMATION, true),
+            allowMetered = prefs.getBoolean(KEY_ALLOW_METERED, false),
         )
     }
 
@@ -137,6 +139,7 @@ class SettingsStore(context: Context) {
             putString(KEY_ALLOWLIST, settings.allowlist.trim())
             putBoolean(KEY_AUTO_UPLOAD, settings.autoUpload)
             putBoolean(KEY_REQUIRE_CONFIRMATION, settings.requireConfirmation)
+            putBoolean(KEY_ALLOW_METERED, settings.allowMetered)
         }
     }
 
@@ -186,6 +189,7 @@ class SettingsStore(context: Context) {
         const val KEY_ALLOWLIST = "sender_allowlist"
         const val KEY_AUTO_UPLOAD = "auto_upload"
         const val KEY_REQUIRE_CONFIRMATION = "require_confirmation"
+        const val KEY_ALLOW_METERED = "allow_metered"
         const val KEY_LAST_RESULT = "last_result"
         const val KEY_LAST_UPLOAD = "last_upload_at"
     }

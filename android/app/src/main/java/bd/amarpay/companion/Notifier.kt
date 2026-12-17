@@ -77,6 +77,42 @@ class Notifier(private val context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancelAll()
     }
 
+    fun escalationNotification(message: String): Notification {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return buildFallback(message)
+        val strings = localized
+        ensureChannel(
+            manager = manager,
+            id = CHANNEL_ESCALATION,
+            name = strings.getString(R.string.notification_channel_escalation),
+            importance = NotificationManager.IMPORTANCE_HIGH,
+        )
+        return Notification.Builder(context, CHANNEL_ESCALATION)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(strings.getString(R.string.notification_watchdog_title))
+            .setContentText(message)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    ESCALATION_NOTIFICATION_ID,
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag(),
+                ),
+            )
+            .setAutoCancel(true)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun buildFallback(message: String): Notification {
+        return Notification.Builder(context, CHANNEL_PROBLEMS)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(localized.getString(R.string.notification_watchdog_title))
+            .setContentText(message)
+            .build()
+    }
+
     private fun post(
         manager: NotificationManager,
         channelId: String,
@@ -96,7 +132,7 @@ class Notifier(private val context: Context) {
             context,
             notificationId,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag(),
         )
         val notification = Notification.Builder(context, channelId)
             .setSmallIcon(icon)
@@ -122,9 +158,18 @@ class Notifier(private val context: Context) {
         manager.createNotificationChannel(NotificationChannel(id, name, importance))
     }
 
+    private fun immutableFlag(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_IMMUTABLE
+        } else {
+            0
+        }
+
     private companion object {
         const val CHANNEL_PROBLEMS = "upload_problems"
         const val CHANNEL_PAYMENTS = "payment_updates"
+        const val CHANNEL_ESCALATION = "watchdog_escalation"
         const val NOTIFICATION_PROBLEM_ID = 1001
+        const val ESCALATION_NOTIFICATION_ID = 1002
     }
 }

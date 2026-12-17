@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.security import decrypt_value, encrypt_value
 from app.models import AppSetting
 
 AUTO_APPROVE_KEY = "auto_approve"
@@ -75,8 +76,17 @@ def webhook_secret(db: Session) -> str:
     """Shared HMAC secret used to sign outbound webhooks to merchant sites."""
     stored = get_setting(db, WEBHOOK_SECRET_KEY)
     if stored:
-        return stored
+        try:
+            return decrypt_value(stored)
+        except (ValueError, TypeError):
+            return stored
     return get_settings().webhook_secret
+
+
+def set_webhook_secret(db: Session, value: str) -> AppSetting:
+    """Store the webhook secret encrypted at rest."""
+    encrypted = encrypt_value(value)
+    return set_setting(db, WEBHOOK_SECRET_KEY, encrypted)
 
 
 def webhook_max_attempts(db: Session) -> int:

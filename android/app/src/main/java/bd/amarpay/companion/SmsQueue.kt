@@ -2,12 +2,14 @@ package bd.amarpay.companion
 
 import android.content.Context
 import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.UUID
+import java.util.zip.GZIPOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class QueuedSms(
     val id: String,
@@ -204,7 +206,16 @@ class SmsQueue(context: Context) {
         if (raw.isBlank()) return emptyList()
         val plaintext = CryptoBox.decryptOrNull(raw)
             ?: throw IOException("Queued SMS file could not be decrypted")
-        val array = JSONArray(plaintext)
+        val json = try {
+            // New format: base64(GZIP(JSON)). Try to decompress.
+            val compressed = android.util.Base64.decode(plaintext, android.util.Base64.DEFAULT)
+            val decompressed = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(compressed)).bufferedReader().use { it.readText() }
+            decompressed
+        } catch (_: Exception) {
+            // Legacy format: plaintext is the raw JSON.
+            plaintext
+        }
+        val array = JSONArray(json)
         return buildList {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
@@ -237,7 +248,11 @@ class SmsQueue(context: Context) {
                     .put("server_url", item.serverUrl),
             )
         }
-        val payload = CryptoBox.encrypt(array.toString())
+        val json = array.toString()
+        // GZIP-compress before encryption to reduce storage for long queues.
+        val compressed = ByteArrayOutputStream()
+        GZIPOutputStream(compressed).use { gz -> gz.write(json.toByteArray(Charsets.UTF_8)) }
+        val payload = CryptoBox.encrypt(compressed.toByteArray().toBase64String())
         FileOutputStream(temp).use { stream ->
             stream.write(payload.toByteArray(Charsets.UTF_8))
             stream.fd.sync()
@@ -281,11 +296,131 @@ class SmsQueue(context: Context) {
         meta.edit { remove(KEY_ERROR) }
     }
 
+    fun lastProcessedId(): String? = synchronized(LOCK) {
+        meta.getString(KEY_LAST_PROCESSED_ID, null)
+    }
+
+    fun setLastProcessedId(id: String) {
+        synchronized(LOCK) {
+            meta.edit { putString(KEY_LAST_PROCESSED_ID, id) }
+        }
+    }
+
+    fun failureCount(id: String): Int = synchronized(LOCK) {
+        meta.getInt(KEY_FAILURE_PREFIX + id, 0)
+    }
+
+    fun incrementFailure(id: String) {
+        synchronized(LOCK) {
+            val current = meta.getInt(KEY_FAILURE_PREFIX + id, 0)
+            meta.edit { putInt(KEY_FAILURE_PREFIX + id, current + 1) }
+        }
+    }
+
+    fun clearFailure(id: String) {
+        synchronized(LOCK) {
+            meta.edit { remove(KEY_FAILURE_PREFIX + id) }
+        }
+    }
+
+    fun moveToDeadLetter(item: QueuedSms) = synchronized(LOCK) {
+        val items = try {
+            readDeadLetter()
+        } catch (error: Exception) {
+            emptyList()
+        }
+        val updated = items + item
+        writeDeadLetter(updated)
+        remove(item.id)
+        clearFailure(item.id)
+        recordError("Item ${item.id} moved to dead-letter queue after repeated failures")
+    }
+
+    fun deadLetterSize(): Int = synchronized(LOCK) {
+        readDeadLetter().size
+    }
+
+    fun readDeadLetter(): List<QueuedSms> = synchronized(LOCK) {
+        val file = File(appContext.filesDir, DEAD_LETTER_FILE)
+        if (!file.exists()) emptyList()
+        else {
+            val raw = file.readText()
+            if (raw.isBlank()) emptyList()
+            else {
+                val plaintext = CryptoBox.decryptOrNull(raw) ?: throw IOException("Dead letter file could not be decrypted")
+                val json = try {
+                    val compressed = android.util.Base64.decode(plaintext, android.util.Base64.DEFAULT)
+                    java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(compressed)).bufferedReader().use { it.readText() }
+                } catch (_: Exception) {
+                    plaintext
+                }
+                val array = JSONArray(json)
+                buildList {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        val id = item.optString("id")
+                        val sender = item.optString("sender")
+                        val message = item.optString("message")
+                        if (id.isBlank() || sender.isBlank() || message.isBlank()) continue
+                        add@buildList(
+                            QueuedSms(
+                                id = id,
+                                sender = sender,
+                                message = message,
+                                receivedAtMillis = item.optLong("received_at"),
+                                serverUrl = item.optString("server_url"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun removeFromDeadLetter(id: String) = synchronized(LOCK) {
+        val items = readDeadLetter().filterNot { it.id == id }
+        writeDeadLetter(items)
+    }
+
+    fun clearDeadLetter() = synchronized(LOCK) {
+        File(appContext.filesDir, DEAD_LETTER_FILE).delete()
+    }
+
+    private fun writeDeadLetter(items: List<QueuedSms>) {
+        val file = File(appContext.filesDir, DEAD_LETTER_FILE)
+        val array = JSONArray()
+        items.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("sender", item.sender)
+                    .put("message", item.message)
+                    .put("received_at", item.receivedAtMillis)
+                    .put("server_url", item.serverUrl),
+            )
+        }
+        val json = array.toString()
+        val compressed = ByteArrayOutputStream()
+        GZIPOutputStream(compressed).use { gz -> gz.write(json.toByteArray(Charsets.UTF_8)) }
+        val payload = CryptoBox.encrypt(compressed.toByteArray().toBase64String())
+        file.outputStream().use { stream ->
+            stream.write(payload.toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+        }
+    }
+
     private companion object {
         val LOCK = Any()
         const val FILE_NAME = "pending_sms.json"
+        const val DEAD_LETTER_FILE = "dead_letter_sms.json"
         const val META_FILE = "amarpay_queue_meta"
         const val KEY_ERROR = "last_error"
         const val KEY_WARNING = "eviction_warning"
+        const val KEY_LAST_PROCESSED_ID = "last_processed_id"
+        const val KEY_FAILURE_PREFIX = "failure_"
+        const val MAX_FAILURES_BEFORE_DEAD_LETTER = 5
     }
 }
+
+private fun ByteArray.toBase64String(): String =
+    android.util.Base64.encodeToString(this, android.util.Base64.NO_WRAP)

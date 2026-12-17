@@ -40,7 +40,7 @@ class SmsReceiver : BroadcastReceiver() {
             }
 
         if (queued && settings.autoUpload && settings.isConfigured) {
-            UploadScheduler.enqueue(context)
+            UploadScheduler.enqueue(context, allowMetered = settings.allowMetered)
         }
     }
 }

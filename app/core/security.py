@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import re
 import secrets
@@ -5,8 +6,35 @@ from decimal import Decimal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+from app.core.config import get_settings
 
 _password_hasher = PasswordHasher()
+
+
+def _fernet_key() -> bytes:
+    settings = get_settings()
+    secret = (settings.webhook_secret_encryption_key or settings.secret_key).encode()
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"amarpay-webhook-secret",
+        iterations=100000,
+    )
+    return base64.urlsafe_b64encode(kdf.derive(secret))
+
+
+def encrypt_value(value: str) -> str:
+    fernet = Fernet(_fernet_key())
+    return fernet.encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_value(token: str) -> str:
+    fernet = Fernet(_fernet_key())
+    return fernet.decrypt(token.encode("utf-8")).decode("utf-8")
 
 
 def hash_password(password: str) -> str:

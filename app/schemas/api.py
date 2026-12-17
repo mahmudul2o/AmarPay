@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class InvoiceCreateRequest(BaseModel):
@@ -31,6 +32,44 @@ class InvoiceCreateRequest(BaseModel):
         max_length=500,
         description="Absolute http(s) URL to send the customer to after payment or expiry.",
     )
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Optional idempotency key. Repeating the same key returns the same invoice response without creating a duplicate.",
+    )
+
+    @field_validator("client_name", "description")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("This field must not be empty or whitespace only.")
+        return value.strip()
+
+    @field_validator("external_id")
+    @classmethod
+    def _external_id_alnum(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._\-]+", value):
+            raise ValueError(
+                "External ID may only contain letters, numbers, dots, dashes, and underscores."
+            )
+        return value
+
+    @field_validator("client_email")
+    @classmethod
+    def _email_optional_but_valid(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        if "@" not in value or " " in value:
+            raise ValueError("Enter a valid email address or leave it blank.")
+        return value
 
 
 class DeviceCreateRequest(BaseModel):

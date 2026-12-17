@@ -248,6 +248,9 @@
     <string name="notification_channel">Upload problems</string>
     <string name="notification_title">SMS upload failed</string>
     <string name="notification_channel_payments">Payment updates</string>
+    <string name="notification_channel_escalation">Watchdog escalation</string>
+    <string name="notification_watchdog_title">Upload watchdog</string>
     <string name="notification_payment_approved_title">Payment verified</string>
     <string name="notification_payment_review_title">Payment needs review</string>
+    <string name="watchdog_dead_letter">%1$d SMS are in the dead-letter queue and need manual review.</string>
 </resources>

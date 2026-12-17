@@ -25,10 +25,11 @@ internal object UploadPolicy {
 /**
  * Uploads queued SMS one at a time.
  *
- * - 2xx: removes the item and notifies if an invoice became paid/pending_review.
+ * - 2xx: removes the item, records checkpoint, notifies if an invoice became paid/pending_review.
  * - Non-auth 4xx: removes the bad item and notifies, so subsequent SMS are never blocked.
  * - 401/403: preserves the queue and stops until the owner fixes the device token.
- * - 5xx / network error: preserves the queue and retries with exponential backoff.
+ * - 5xx / network error: increments failure count; after MAX_FAILURES, moves to dead-letter queue.
+ * - Dead-letter items are retried once per run; if they fail again, they stay in dead-letter.
  */
 class UploadWorker(
     appContext: Context,
@@ -47,12 +48,41 @@ class UploadWorker(
         val api = SmsApi(settings)
         val notifier = Notifier(applicationContext)
 
+        // First, retry dead-letter items (one pass).
+        val deadLetter = queue.readDeadLetter()
+        for (item in deadLetter) {
+            val outcome = api.post(item)
+            when (outcome) {
+                is UploadOutcome.Accepted -> {
+                    queue.removeFromDeadLetter(item.id)
+                    store.lastResult = outcome.summary
+                    store.lastUploadAt = System.currentTimeMillis()
+                    notifyPaymentUpdate(notifier, outcome)
+                }
+                is UploadOutcome.Rejected -> {
+                    // Keep in dead-letter; owner will need to intervene manually.
+                }
+                is UploadOutcome.Unauthorized -> {
+                    store.lastResult = outcome.summary
+                    notifier.uploadFailed(outcome.summary)
+                    return Result.failure()
+                }
+                is UploadOutcome.Retry -> {
+                    store.lastResult = "Waiting to retry: ${outcome.reason}"
+                    return Result.retry()
+                }
+            }
+        }
+
+        // Then, process the main queue.
         while (true) {
             val item = queue.peekForServer(settings.normalizedServerUrl) ?: break
             val outcome = api.post(item)
             when (outcome) {
                 is UploadOutcome.Accepted -> {
                     queue.remove(item.id)
+                    queue.clearFailure(item.id)
+                    queue.setLastProcessedId(item.id)
                     store.lastResult = outcome.summary
                     store.lastUploadAt = System.currentTimeMillis()
                     notifyPaymentUpdate(notifier, outcome)
@@ -60,6 +90,7 @@ class UploadWorker(
 
                 is UploadOutcome.Rejected -> {
                     queue.remove(item.id)
+                    queue.clearFailure(item.id)
                     store.lastResult = outcome.summary
                     notifier.uploadFailed(outcome.summary)
                 }
@@ -71,8 +102,13 @@ class UploadWorker(
                 }
 
                 is UploadOutcome.Retry -> {
-                    store.lastResult = "Waiting to retry: ${outcome.reason}"
-                    return Result.retry()
+                    queue.incrementFailure(item.id)
+                    if (queue.failureCount(item.id) >= SmsQueue.MAX_FAILURES_BEFORE_DEAD_LETTER) {
+                        queue.moveToDeadLetter(item)
+                    } else {
+                        store.lastResult = "Waiting to retry: ${outcome.reason}"
+                        return Result.retry()
+                    }
                 }
             }
         }

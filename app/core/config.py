@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from: str = "AmarPay <noreply@localhost>"
     admin_email: str | None = None
+    rate_limit_requests_per_minute: int = 60
+    rate_limit_window_seconds: int = 60
+    idempotency_key_ttl_minutes: int = 60
+    allowed_api_ips: str = ""
+    min_amount_poisha: int = 100
+    max_amount_poisha: int = 100000000
+    max_request_body_bytes: int = 1048576
+    login_max_attempts: int = 5
+    login_lockout_minutes: int = 15
+    webhook_secret_encryption_key: str = ""
 
 
 @lru_cache

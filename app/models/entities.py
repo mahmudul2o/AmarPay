@@ -9,6 +9,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -329,6 +330,9 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     @property
     def scope_list(self) -> list[str]:
@@ -338,3 +342,64 @@ class ApiKey(Base):
         if not scope:
             return True
         return scope in self.scope_list
+
+
+class IdempotencyKey(Base):
+    """Persisted idempotency key for POST /api/v1/invoices.
+
+    Prevents duplicate invoice creation when Poricroma retries the same request.
+    """
+
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )
+
+
+class RateLimitEntry(Base):
+    """Fixed-window rate limit counter per API key prefix."""
+
+    __tablename__ = "rate_limit_entries"
+
+    __table_args__ = (
+        UniqueConstraint("key_prefix", "window_start", name="uq_rate_limit_prefix_window"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key_prefix: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class LoginAttempt(Base):
+    """Records failed admin login attempts for brute-force protection."""
+
+    __tablename__ = "login_attempts"
+
+    __table_args__ = (
+        Index("ix_login_attempts_email_window", "email", "window_start"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow
+    )

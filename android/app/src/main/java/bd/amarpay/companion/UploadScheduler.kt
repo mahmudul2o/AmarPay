@@ -17,11 +17,18 @@ object UploadScheduler {
     private const val WATCHDOG_NAME = "amarpay-watchdog"
     const val WATCHDOG_INTERVAL_MINUTES = 15L
 
-    fun enqueue(context: Context, force: Boolean = false) {
+    private const val KEY_ALLOW_METERED = "allow_metered"
+
+    fun enqueue(
+        context: Context,
+        force: Boolean = false,
+        allowMetered: Boolean = false,
+    ) {
+        val networkType = if (allowMetered) NetworkType.CONNECTED else NetworkType.NOT_ROAMING
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(networkType)
                     .build(),
             )
             .setInputData(workDataOf(UploadWorker.KEY_FORCE to force))
@@ -45,7 +52,7 @@ object UploadScheduler {
         )
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(NetworkType.NOT_ROAMING)
                     .build(),
             )
             .build()
