@@ -1,21 +1,15 @@
-<!doctype html>
-<html lang="bn">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111827">
-  <title>{% block title %}AmarPay পেমেন্ট গেটওয়ে{% endblock %}</title>
-  <link rel="stylesheet" href="{{ static_url('invoice.css') }}">
-</head>
-<body class="payment-body"
-      data-invoice-token="{{ invoice.public_token if invoice is defined and invoice else '' }}"
-      data-invoice-status="{{ invoice.status if invoice is defined and invoice else '' }}"
-      data-deadline="{{ deadline_ms if deadline_ms is defined and deadline_ms else '' }}"
-      data-remaining-seconds="{{ remaining_seconds if remaining_seconds is defined and remaining_seconds is not none else '' }}">
-  <main class="payment-shell">
-    {% block payment_content %}{% endblock %}
-  </main>
-  <script src="{{ static_url('invoice.js') }}"></script>
-  {% block scripts %}{% endblock %}
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}AmarPay Payment · AmarPay{% endblock %}
+{% block body_class %}payment-page{% endblock %}
+{% block lang %}bn{% endblock %}
+
+{% block content %}
+<main class="payment-page">
+  {% block payment_content %}{% endblock %}
+</main>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+{% block payment_scripts %}{% endblock %}
+{% endblock %}

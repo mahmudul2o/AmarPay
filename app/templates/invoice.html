@@ -1,138 +1,165 @@
 {% extends "payment_base.html" %}
-{% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, provider_name, lock_icon, t %}
+{% from "_payment_parts.html" import t, provider_name, provider_logo %}
 {% block title %}ইনভয়েস {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
 {% set show_timer = invoice.status not in ['paid', 'payment_submitted', 'pending_review', 'cancelled'] %}
-{{ gateway_header(subtitle_bn="নিরাপদ মোবাইল পেমেন্ট", subtitle_en="Secure mobile payment", show_timer=show_timer) }}
-{{ invoice_summary(invoice) }}
-
-<div class="gateway-content">
-  {% if invoice.status == 'paid' %}
-    <section class="gateway-card status-card">
-      <span class="status-icon status-icon-success" aria-hidden="true">
-        <svg fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-        </svg>
-      </span>
-      <span class="status-badge status-badge-success">{{ t("পেমেন্ট গৃহীত", "Payment received") }}</span>
-      <h1 class="status-title">{{ t("এই ইনভয়েস পরিশোধিত হয়েছে।", "This invoice is paid.") }}</h1>
-      <p class="status-copy">
-        <span class="only-bn">ধন্যবাদ।
-          {% if latest_submission %}ট্রানজেকশন <strong>{{ latest_submission.transaction_id|mask_trx }}</strong> যাচাই করা হয়েছে।{% endif %}
-        </span>
-        <span class="only-en">Thank you.
-          {% if latest_submission %}Transaction <strong>{{ latest_submission.transaction_id|mask_trx }}</strong> was verified.{% endif %}
-        </span>
-      </p>
-      <a class="gateway-button" href="/i/{{ invoice.public_token }}/receipt">{{ t("রিসিট দেখুন", "View receipt") }}</a>
-    </section>
-
-  {% elif invoice.status in ['payment_submitted', 'pending_review'] %}
-    <section class="gateway-card status-card">
-      <span class="status-icon status-icon-pending" aria-hidden="true">
-        <svg fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" />
-          <path stroke-linecap="round" d="M12 7v5l3 2" />
-        </svg>
-      </span>
-      <span class="status-badge status-badge-pending">{{ t("যাচাইয়ের জন্য জমা হয়েছে", "Submitted for verification") }}</span>
-      <h1 class="status-title">{{ t("আপনার পেমেন্ট যাচাই করা হচ্ছে", "Checking your payment") }}</h1>
-      <p class="status-copy">
-        <span class="only-bn">
-          আমরা আপনার ট্রানজেকশন আইডি পেয়েছি এবং ওয়ালেটের ম্যাচিং SMS-এর অপেক্ষায় আছি।
-          পরিমাণ মিললে এটি স্বয়ংক্রিয়ভাবে নিশ্চিত হবে, না মিললে মালিক যাচাই করবেন।
-          এই পাতাটি স্বয়ংক্রিয়ভাবে রিফ্রেশ হবে।
-        </span>
-        <span class="only-en">
-          We have your transaction ID and are waiting for the matching wallet SMS.
-          If the amount does not match, the owner will review it.
-          This page refreshes automatically.
-        </span>
-      </p>
-
-      {% if latest_submission %}
-        <div class="receipt-summary">
-          <div class="receipt-row">
-            <span>{{ t("ওয়ালেট", "Wallet") }}</span>
-            <strong>
-              {% if latest_submission.payment_account %}
-                {{ provider_name(latest_submission.payment_account.provider) }}
-              {% else %}
-                {{ t("ওয়ালেট", "Wallet") }}
-              {% endif %}
-            </strong>
-          </div>
-          <div class="receipt-row">
-            <span>TrxID</span>
-            <strong class="mono">{{ latest_submission.transaction_id }}</strong>
-          </div>
-          <div class="receipt-row">
-            <span>{{ t("জমা দেওয়ার সময়", "Submitted") }}</span>
-            <strong>{{ latest_submission.created_at|dt }}</strong>
-          </div>
-        </div>
-      {% endif %}
-
-      <a class="gateway-button gateway-button-ghost" href="/i/{{ invoice.public_token }}">{{ t("এখন রিফ্রেশ করুন", "Refresh now") }}</a>
-    </section>
-
-  {% elif invoice.status == 'cancelled' %}
-    <section class="gateway-card status-card">
-      <span class="status-icon status-icon-muted" aria-hidden="true">
-        <svg fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9" />
-          <path stroke-linecap="round" d="M8 12h8" />
-        </svg>
-      </span>
-      <span class="status-badge status-badge-muted">{{ t("বাতিল", "Cancelled") }}</span>
-      <h1 class="status-title">{{ t("এই ইনভয়েসটি বাতিল করা হয়েছে।", "This invoice is cancelled.") }}</h1>
-      <p class="status-copy">{{ t("এটি ভুল মনে হলে ব্যবসায়ীর সাথে যোগাযোগ করুন।", "Please contact the business if you think this is a mistake.") }}</p>
-    </section>
-
-  {% else %}
-    <section class="gateway-card">
-      <div class="gateway-card-head">
-        <h1 class="gateway-card-title">{{ t("মোবাইল ব্যাংকিং বেছে নিন", "Choose mobile banking") }}</h1>
-        <p class="gateway-card-sub">{{ t("পেমেন্ট করতে নিচের যেকোনো একটি গেটওয়ে নির্বাচন করুন।", "Select a gateway below to open its payment screen.") }}</p>
+<div class="invoice-shell" data-remaining-seconds="{{ remaining_seconds if remaining_seconds is not none else '' }}" data-deadline="{{ deadline_ms if deadline_ms else '' }}">
+  <div class="invoice-card">
+    <div class="invoice-topline">
+      <div>
+        <h1>{{ t("ইনভয়েস", "Invoice") }} #{{ invoice.invoice_number }}</h1>
+        <p class="client-line">{{ invoice.client_name }}</p>
+        <p class="invoice-description">{{ invoice.description }}</p>
       </div>
-
-      {% if accounts %}
-        <div class="gateway-choice-grid">
-          {% for account in accounts %}
-            {% set type_bn = {'personal': 'পার্সোনাল', 'agent': 'এজেন্ট', 'merchant': 'মার্চেন্ট'}.get(account.account_type, account.account_type|title) %}
-            <a class="gateway-choice gateway-choice-{{ account.provider }}"
-               href="/i/{{ invoice.public_token }}/pay/{{ account.id }}">
-              <span class="gateway-choice-top">
-                <span class="provider-logo">{{ provider_logo(account) }}</span>
-                <span class="gateway-type-pill">
-                  <span class="only-bn">{{ type_bn }}</span><span class="only-en">{{ account.account_type|title }}</span>
-                </span>
-              </span>
-              <span class="gateway-choice-bottom">
-                <span class="gateway-name-block">
-                  <span class="gateway-name">{{ provider_name(account.provider) }}</span>
-                  <span class="gateway-label">{{ account.label }}</span>
-                </span>
-                <span class="gateway-cue">{{ t("নির্বাচন করুন →", "Select →") }}</span>
-              </span>
-            </a>
-          {% endfor %}
-        </div>
-      {% else %}
-        <div class="gateway-empty">
-          <strong>{{ t("কোনো পেমেন্ট পদ্ধতি সক্রিয় নেই।", "No payment methods are active.") }}</strong>
-          <span>{{ t("এই ইনভয়েস পরিশোধ করার আগে মালিককে একটি ওয়ালেট অ্যাকাউন্ট যোগ করতে হবে।", "The owner needs to add a wallet account before this invoice can be paid.") }}</span>
-        </div>
+      <div class="amount-block">
+        <span class="amount">{{ invoice.amount_poisha|bdt }}</span>
+        <span class="currency-note">{{ t("সঠিক পরিমাণ পাঠান", "Send the exact amount") }}</span>
+      </div>
+      {% if show_timer %}
+      <div class="gateway-timer" role="timer" style="margin-left: auto;">
+        <span class="gateway-timer-dot" aria-hidden="true"></span>
+        <span id="countdownTimer">১৫:০০</span>
+      </div>
+      <button type="button" id="langToggleBtn" class="gateway-lang-toggle" aria-label="ভাষা পরিবর্তন করুন / Switch language">
+        <span id="langPillBn" class="gateway-lang-pill is-active">বাংলা</span>
+        <span id="langPillEn" class="gateway-lang-pill">EN</span>
+      </button>
       {% endif %}
-    </section>
-  {% endif %}
+    </div>
 
+    <div class="meta-grid">
+      <div>
+        <span class="meta-label">{{ t("স্ট্যাটাস", "Status") }}</span>
+        <span class="status-pill status-{{ invoice.status }}">{{ invoice.status|replace('_', ' ')|title }}</span>
+      </div>
+      <div>
+        <span class="meta-label">{{ t("মুদ্রা", "Currency") }}</span>
+        <span>{{ invoice.currency }}</span>
+      </div>
+      {% if invoice.created_at %}
+      <div>
+        <span class="meta-label">{{ t("তৈরীর করা হয়েছে", "Created") }}</span>
+        <span>{{ invoice.created_at|dt }}</span>
+      </div>
+      {% endif %}
+      {% if invoice.expires_at %}
+      <div>
+        <span class="meta-label">{{ t("শেষ তারিখ", "Expires") }}</span>
+        <span>{{ invoice.expires_at|dt }}</span>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if invoice.status == 'paid' %}
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>{{ t("পরিশোধিত", "Payment received") }}</h2>
+        </div>
+        <p>{{ t("এই ইনভয়েস পরিশোধিত হয়েছে।", "This invoice is paid.") }}</p>
+        {% if latest_submission %}
+        <p>{{ t("ট্রানজেকশন যাচাই করা হয়েছে।", "Transaction verified.") }} <strong>{{ latest_submission.transaction_id|mask_trx }}</strong></p>
+        {% endif %}
+        <a class="primary-button" href="/i/{{ invoice.public_token }}/receipt">{{ t("রিসিট দেখুন", "View receipt") }}</a>
+      </section>
+
+    {% elif invoice.status in ['payment_submitted', 'pending_review'] %}
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>{{ t("যাচাইয়ের জন্য জমা হয়েছে", "Submitted for verification") }}</h2>
+        </div>
+        <p>{{ t("আপনার পেমেন্ট যাচাই করা হচ্ছে", "Checking your payment") }}</p>
+        <p>{{ t("আমরা আপনার ট্রানজেকশন আইডি পেয়েছি এবং ওয়ালেটের ম্যাচিং SMS-এর অপেক্ষায় আছি।", "We have your transaction ID and are waiting for the matching wallet SMS.") }}</p>
+        {% if latest_submission %}
+        <div class="detail-list">
+          <div>
+            <dt>{{ t("ওয়ালেট", "Wallet") }}</dt>
+            <dd>{{ provider_name(latest_submission.payment_account.provider) if latest_submission.payment_account else t("ওয়ালেট", "Wallet") }}</dd>
+          </div>
+          <div>
+            <dt>TrxID</dt>
+            <dd class="mono">{{ latest_submission.transaction_id }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("জমা দেওয়ার সময়", "Submitted") }}</dt>
+            <dd>{{ latest_submission.created_at|dt }}</dd>
+          </div>
+        </div>
+        {% endif %}
+        <a class="secondary-button" href="/i/{{ invoice.public_token }}">{{ t("এখন রিফ্রেশ করুন", "Refresh now") }}</a>
+      </section>
+
+    {% elif invoice.status == 'cancelled' %}
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>{{ t("বাতিল", "Cancelled") }}</h2>
+        </div>
+        <p>{{ t("এই ইনভয়েসটি বাতিল করা হয়েছে।", "This invoice is cancelled.") }}</p>
+        <p>{{ t("এটি ভুল মনে হলে ব্যবসায়ীর সাথে যোগাযোগ করুন।", "Please contact the business if you think this is a mistake.") }}</p>
+      </section>
+
+    {% else %}
+      <section class="panel">
+        <div class="panel-heading">
+          <h2>{{ t("মোবাইল ব্যাংকিং বেছে নিন", "Choose mobile banking") }}</h2>
+          <p>{{ t("পেমেন্ট করতে নিচের যেকোনো একটি গেটওয়ে নির্বাচন করুন।", "Select a gateway below to open its payment screen.") }}</p>
+        </div>
+        {% if accounts %}
+          <div class="method-grid">
+            {% for account in accounts %}
+              {% set type_bn = {'personal': 'পার্সোনাল', 'agent': 'এজেন্ট', 'merchant': 'মার্চেন্ট'}.get(account.account_type, account.account_type|title) %}
+              <a class="method-card wallet-{{ account.provider }}"
+                 href="/i/{{ invoice.public_token }}/pay/{{ account.id }}">
+                <span class="wallet-icon wallet-{{ account.provider }}">
+                  {% if account.provider in ['bkash', 'nagad', 'rocket', 'upay'] %}
+                    <img src="{{ static_url('logos/' ~ account.provider ~ '.png') }}"
+                         alt="{{ account.provider|provider_label }} logo" loading="eager">
+                  {% else %}
+                    {{ account.provider[:1]|upper }}
+                  {% endif %}
+                </span>
+                <div class="method-copy">
+                  <div>
+                    <span class="gateway-name">{{ provider_name(account.provider) }}</span>
+                    <span class="small-note">{{ account.label }}</span>
+                  </div>
+                  <span class="only-bn">{{ type_bn }}</span><span class="only-en">{{ account.account_type|title }}</span>
+                </div>
+                <span class="method-arrow">→</span>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-note">
+            <strong>{{ t("কোনো পেমেন্ট পদ্ধতি সক্রিয় নেই।", "No payment methods are active.") }}</strong><br>
+            {{ t("এই ইনভয়েস পরিশোধ করার আগে মালিককে একটি ওয়ালেট অ্যাকাউন্ট যোগ করতে হবে।", "The owner needs to add a wallet account before this invoice can be paid.") }}
+          </div>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    <footer class="security-note">
+      <svg class="icon icon-sm" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true" style="vertical-align: middle; margin-right: 6px;">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+      </svg>
+      {{ t("কখনও কারও সাথে আপনার মোবাইল ব্যাংকিং PIN বা OTP শেয়ার করবেন না।", "Never share your mobile banking PIN or OTP with anyone.") }}
+    </footer>
   </div>
-
-  <footer class="gateway-safety">
-    {{ lock_icon() }}
-    <span>{{ t("কখনও কারও সাথে আপনার মোবাইল ব্যাংকিং PIN বা OTP শেয়ার করবেন না।", "Never share your mobile banking PIN or OTP with anyone.") }}</span>
-  </footer>
+</div>
 {% endblock %}
 
-
+{% block payment_scripts %}
+<script>
+  (function () {
+    var html = document.documentElement;
+    var btn = document.getElementById('langToggleBtn');
+    if (!btn) return;
+    var saved = localStorage.getItem('amarpay-lang');
+    if (saved) { html.lang = saved; }
+    btn.addEventListener('click', function () {
+      var next = html.lang === 'bn' ? 'en' : 'bn';
+      html.lang = next;
+      localStorage.setItem('amarpay-lang', next);
+    });
+  })();
+</script>
+{% endblock %}

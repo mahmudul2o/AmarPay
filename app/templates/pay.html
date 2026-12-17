@@ -1,175 +1,109 @@
 {% extends "payment_base.html" %}
-{% from "_payment_parts.html" import gateway_header, invoice_summary, provider_logo, provider_name, lock_icon, t %}
+{% from "_payment_parts.html" import t, provider_name, provider_logo %}
 {% block title %}পেমেন্ট {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
 {% set pname_bn = {'bkash': 'বিকাশ', 'nagad': 'নগদ', 'upay': 'উপায়', 'rocket': 'রকেট'}.get(account.provider, account.provider|provider_label) %}
 {% set pname_en = account.provider|provider_label %}
 {% set amount = invoice.amount_poisha|bdt %}
-{{ gateway_header(subtitle_bn="নিরাপদে টাকা পাঠান", subtitle_en="Send money securely") }}
-{{ invoice_summary(invoice) }}
 
-<div class="gateway-content">
-  <div class="gateway-back-row">
-    <a class="gateway-back" href="/i/{{ invoice.public_token }}">{{ t("← গেটওয়ে পরিবর্তন করুন", "← Change gateway") }}</a>
-    <span class="gateway-mini-brand">AmarPay</span>
-  </div>
+<div class="pay-page">
+  <a class="back-link" href="/i/{{ invoice.public_token }}">{{ t("← গেটওয়ে পরিবর্তন করুন", "← Change gateway") }}</a>
 
-  <div class="provider-banner provider-banner-{{ account.provider }}">
-    <div class="provider-banner-left">
-      <span class="provider-banner-icon">{{ provider_logo(account) }}</span>
-      <span class="provider-banner-text">
-        <span class="provider-banner-title">
-          {{ provider_name(account.provider) }}
-          {% if account.account_type == 'personal' %}
-            <span class="only-bn">সেন্ড মানি</span><span class="only-en">Send Money</span>
-          {% else %}
-            <span class="only-bn">পেমেন্ট</span><span class="only-en">Payment</span>
-          {% endif %}
-        </span>
-        <span class="provider-banner-sub">Send Money • {{ amount }}</span>
-      </span>
-    </div>
-    <span class="provider-badge">{{ account.label }}</span>
-  </div>
+  <div class="pay-layout">
+    <div class="wallet-panel">
+      <h2>{{ provider_name(account.provider) }}</h2>
+      <span class="wallet-hint">{{ t("নিরাপদে টাকা পাঠান", "Send money securely") }}</span>
 
-  <section class="gateway-card">
-    <span class="step-badge">{{ t("ধাপ ১ • টাকা পাঠান", "Step 1 • Send money") }}</span>
+      <div class="pay-amount">{{ amount }}</div>
+      <p class="wallet-hint">{{ t("উপরোক্ত পরিমাণ Exact পাঠান", "Send exactly this amount") }}</p>
 
-    <div class="recipient-box recipient-{{ account.provider }}">
-      <span class="recipient-number">{{ account.account_number }}</span>
-      <button type="button" class="recipient-copy" id="copyNumberBtn"
-              data-copy="{{ account.account_number }}">
-        <svg class="inline-icon" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-          <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path>
-        </svg>
-        <span class="copy-label">
-          <span class="only-bn copy-default">কপি</span>
-          <span class="only-en copy-default">Copy</span>
-          <span class="only-bn copy-done">কপি হয়েছে ✓</span>
-          <span class="only-en copy-done">Copied ✓</span>
-        </span>
-      </button>
-    </div>
-
-    <div class="how-to">
-      <div class="how-to-head">
-        <span class="how-to-title">
-          <svg class="inline-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          {{ t("পেমেন্ট করার নিয়ম", "How to pay") }}
-        </span>
-        <span class="steps-pill">{{ t("৩টি ধাপ", "3 steps") }}</span>
+      <div class="account-box">
+        <span class="account-label">{{ t("ওয়ালেট নম্বর", "Wallet number") }}</span>
+        <span class="account-number">{{ account.account_number }}</span>
+        <span class="account-holder">{{ account.label }}</span>
+        <button type="button" class="copy-button" id="copyNumberBtn" data-copy="{{ account.account_number }}">
+          {{ t("কপি", "Copy") }}
+        </button>
       </div>
-      <ol class="guide-list">
-        <li>
-          <span class="guide-badge guide-badge-{{ account.provider }}">
-            <span class="only-bn">১</span><span class="only-en">1</span>
-          </span>
-          <span>
-            <span class="only-bn">{{ pname_bn }} অ্যাপ খুলুন → <strong>Send Money</strong> ট্যাপ করুন।</span>
-            <span class="only-en">Open the {{ pname_en }} app and tap <strong>Send Money</strong>.</span>
-          </span>
-        </li>
-        <li>
-          <span class="guide-badge guide-badge-{{ account.provider }}">
-            <span class="only-bn">২</span><span class="only-en">2</span>
-          </span>
-          <span>
-            <span class="only-bn">
-              <strong class="mono">{{ account.account_number }}</strong> নম্বরে ঠিক
-              <strong>{{ amount }}</strong> পাঠান।
-            </span>
-            <span class="only-en">
-              Send exactly <strong>{{ amount }}</strong> to
-              <strong class="mono">{{ account.account_number }}</strong>.
-            </span>
-          </span>
-        </li>
-        <li>
-          <span class="guide-badge guide-badge-{{ account.provider }}">
-            <span class="only-bn">৩</span><span class="only-en">3</span>
-          </span>
-          <span>
-            <span class="only-bn">রিসিট বা SMS থেকে <strong>TrxID</strong> কপি করে নিচে দিন।</span>
-            <span class="only-en">Copy the <strong>TrxID</strong> from the wallet receipt or SMS and paste it below.</span>
-          </span>
-        </li>
-      </ol>
+
+      <div class="instructions">
+        <p><strong>{{ t("ধাপ ১:", "Step 1:") }}</strong> {{ t("অ্যাপ খুলুন এবং টাকা পাঠান", "Open the app and send money") }}</p>
+        <p><strong>{{ t("ধাপ ২:", "Step 2:") }}</strong> {{ t("TrxID নিচে জমা দিন", "Submit the TrxID below") }}</p>
+      </div>
     </div>
 
-  </section>
+    <div>
+      <div class="section-heading">
+        <h2>{{ t("পেমেন্ট নিশ্চিত করুন", "Confirm payment") }}</h2>
+        <p>{{ t("টাকা পাঠানোর পর TrxID জমা দিন।", "Submit the TrxID after sending money.") }}</p>
+      </div>
 
-  <section class="gateway-card">
-    <span class="step-badge">{{ t("ধাপ ২ • পেমেন্ট নিশ্চিত করুন", "Step 2 • Confirm payment") }}</span>
+      {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 
-    {% if error %}<div class="gateway-alert" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/i/{{ invoice.public_token }}/pay/{{ account.id }}"
+            class="payment-form" id="paymentConfirmForm">
+        <input type="hidden" name="form_token" value="{{ form_token }}">
 
-    <form method="post" action="/i/{{ invoice.public_token }}/pay/{{ account.id }}"
-          class="gateway-form" id="paymentConfirmForm">
-      <div class="form-field">
-        <label for="transaction_id">{{ t("ট্রানজেকশন আইডি (TrxID)", "Transaction ID (TrxID)") }}</label>
-        <div class="input-wrap">
-          <span class="input-icon" aria-hidden="true">
-            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" />
-            </svg>
-          </span>
-          <input
-            id="transaction_id"
-            name="transaction_id"
-            type="text"
-            maxlength="16"
-            autocapitalize="characters"
-            spellcheck="false"
-            placeholder="যেমন: 9H7A6B5C4D"
-            data-bn-placeholder="যেমন: 9H7A6B5C4D"
-            data-en-placeholder="e.g. 9H7A6B5C4D"
-            value="{{ form.transaction_id }}"
-            required
-          >
-          <button type="button" class="input-action" id="pasteBtn">{{ t("পেস্ট", "Paste") }}</button>
+        <div class="field">
+          <span>{{ t("ট্রানজেকশন আইডি (TrxID)", "Transaction ID (TrxID)") }}</span>
+          <div class="inline" style="position: relative;">
+            <input
+              id="transaction_id"
+              name="transaction_id"
+              type="text"
+              maxlength="16"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="যেমন: 9H7A6B5C4D"
+              data-bn-placeholder="যেমন: 9H7A6B5C4D"
+              data-en-placeholder="e.g. 9H7A6B5C4D"
+              value="{{ form.transaction_id }}"
+              required
+            >
+            <button type="button" class="secondary-button" id="pasteBtn" style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 7px 12px; font-size: 13px;">
+              {{ t("পেস্ট", "Paste") }}
+            </button>
+          </div>
+          <p class="field-error" id="trxError" hidden>{{ t("সঠিক TrxID দিন (৬–১৬ অক্ষর/সংখ্যা)।", "Enter a valid TrxID (6–16 letters or digits).") }}</p>
         </div>
-        <p class="field-error" id="trxError" hidden>{{ t("সঠিক TrxID দিন (৬–১৬ অক্ষর/সংখ্যা)।", "Enter a valid TrxID (6–16 letters or digits).") }}</p>
-      </div>
 
-      <button type="submit" class="submit-button" id="submitBtn">
-        <span class="submit-label">
-          <span class="only-bn">পেমেন্ট যাচাই করুন • {{ amount }}</span>
-          <span class="only-en">Verify payment • {{ amount }}</span>
-        </span>
-        <span class="submit-busy-label">
-          <svg class="submit-spinner" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" opacity=".25"></circle>
-            <path fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-          </svg>
-          <span class="only-bn">যাচাই করা হচ্ছে…</span>
-          <span class="only-en">Verifying…</span>
-        </span>
-      </button>
-    </form>
-  </section>
+        <div class="form-actions">
+          <button type="submit" class="primary-button" id="submitBtn">
+            <span>{{ t("পেমেন্ট যাচাই করুন", "Verify payment") }} • {{ amount }}</span>
+          </button>
+        </div>
+      </form>
 
+      <p class="privacy-note">{{ t("টাকা পাঠানোর পর সাবমিট করুন। কখনও PIN বা OTP শেয়ার করবেন না।", "Submit only after sending money. Never share your PIN or OTP.") }}</p>
+    </div>
   </div>
-
-  <footer class="gateway-safety">
-    {{ lock_icon() }}
-    <span>{{ t("টাকা পাঠানোর পর সাবমিট করুন। কখনও PIN বা OTP শেয়ার করবেন না।", "Submit only after sending money. Never share your PIN or OTP.") }}</span>
-  </footer>
+</div>
 {% endblock %}
 
-{% block scripts %}
+{% block payment_scripts %}
 <script>
   (function () {
+    var html = document.documentElement;
+    var btn = document.getElementById('langToggleBtn');
+    if (!btn) return;
+    var saved = localStorage.getItem('amarpay-lang');
+    if (saved) { html.lang = saved; }
+    btn.addEventListener('click', function () {
+      var next = html.lang === 'bn' ? 'en' : 'bn';
+      html.lang = next;
+      localStorage.setItem('amarpay-lang', next);
+    });
+
     var copyBtn = document.getElementById('copyNumberBtn');
     var copyResetTimer = null;
     copyBtn.addEventListener('click', async function () {
       try {
         await navigator.clipboard.writeText(copyBtn.dataset.copy);
+        copyBtn.textContent = '✓ ' + (html.lang === 'bn' ? 'কপি হয়েছে' : 'Copied');
         copyBtn.classList.add('is-copied');
         clearTimeout(copyResetTimer);
         copyResetTimer = setTimeout(function () {
+          copyBtn.textContent = html.lang === 'bn' ? 'কপি' : 'Copy';
           copyBtn.classList.remove('is-copied');
         }, 2200);
       } catch (error) {
@@ -211,7 +145,6 @@
       }
       var button = document.getElementById('submitBtn');
       button.disabled = true;
-      button.classList.add('is-busy');
     });
   })();
 </script>

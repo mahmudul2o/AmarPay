@@ -1,70 +1,105 @@
 {% extends "payment_base.html" %}
-{% from "_payment_parts.html" import gateway_header, invoice_summary, provider_name, t %}
+{% from "_payment_parts.html" import t, provider_name %}
 {% block title %}রিসিট {{ invoice.invoice_number }} · AmarPay{% endblock %}
 {% block payment_content %}
-{{ gateway_header(subtitle_bn="পেমেন্ট নিশ্চিতকরণ", subtitle_en="Payment confirmation", show_timer=False) }}
-{{ invoice_summary(invoice) }}
+<div class="receipt-shell">
+  <div class="receipt-card">
+    <div class="receipt-header">
+      <div class="receipt-brand">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <svg class="icon icon-lg" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 17l-10 5 10 5 10-5-10-5z" />
+            </svg>
+            <strong style="font-size: 15px;">AmarPay</strong>
+          </div>
+          <small>Personal payments · BDT</small>
+        </div>
+      </div>
+      <span class="receipt-stamp">{{ t("পরিশোধিত", "Paid") }}</span>
+    </div>
 
-<div class="gateway-content">
-  <section class="gateway-card status-card">
-    <span class="status-icon status-icon-success" aria-hidden="true">
-      <svg fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-      </svg>
-    </span>
-    <span class="status-badge status-badge-success">{{ t("পরিশোধিত", "Paid") }}</span>
-    <span class="receipt-kicker">{{ t("পেমেন্ট রিসিট", "Payment receipt") }}</span>
-    <h1 class="status-title">{{ invoice.invoice_number }}</h1>
-    <p class="status-copy">{{ invoice.description }}</p>
+    <h2 class="receipt-title">{{ t("পেমেন্ট রিসিট", "Payment receipt") }}</h2>
+    <h1>{{ invoice.invoice_number }}</h1>
+    <p>{{ invoice.description }}</p>
 
-    <div class="receipt-summary">
-      <div class="receipt-row">
+    <div class="receipt-parties">
+      <div>
         <span>{{ t("বিল প্রাপক", "Billed to") }}</span>
         <strong>{{ invoice.client_name }}</strong>
       </div>
-      <div class="receipt-row">
+      <div>
         <span>{{ t("পরিশোধের তারিখ", "Paid on") }}</span>
         <strong>{{ paid_at|dt }}</strong>
       </div>
-      <div class="receipt-row">
-        <span>{{ t("পরিমাণ", "Amount") }}</span>
-        <strong>{{ invoice.amount_poisha|bdt }}</strong>
-      </div>
-      <div class="receipt-row">
-        <span>{{ t("মাধ্যম", "Method") }}</span>
-        <strong>
+    </div>
+
+    <table class="receipt-lines">
+      <thead>
+        <tr>
+          <th>{{ t("বিবরণ", "Description") }}</th>
+          <th class="num">{{ t("পরিমাণ", "Amount") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{{ invoice.description }}</td>
+          <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <td>{{ t(" মোট", "Total") }}</td>
+          <td class="num">{{ invoice.amount_poisha|bdt }}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <div class="receipt-meta">
+      <div>
+        <dt>{{ t("মাধ্যম", "Method") }}</dt>
+        <dd>
           {% if account %}
             {{ provider_name(account.provider) }} · {{ account.label }}
           {% else %}
             {{ t("ম্যানুয়াল পেমেন্ট", "Manual payment") }}
           {% endif %}
-        </strong>
+        </dd>
       </div>
-      <div class="receipt-row">
-        <span>{{ t("রেফারেন্স", "Reference") }}</span>
-        <strong class="mono">{{ submission.transaction_id|mask_trx if submission else '—' }}</strong>
+      <div>
+        <dt>{{ t("রেফারেন্স", "Reference") }}</dt>
+        <dd class="mono">{{ submission.transaction_id|mask_trx if submission else '—' }}</dd>
       </div>
-      <div class="receipt-row">
-        <span>{{ t("মুদ্রা", "Currency") }}</span>
-        <strong>{{ invoice.currency }}</strong>
+      <div>
+        <dt>{{ t("মুদ্রা", "Currency") }}</dt>
+        <dd>{{ invoice.currency }}</dd>
       </div>
     </div>
 
     <div class="receipt-actions">
-      <button type="button" class="gateway-button" onclick="window.print()">{{ t("রিসিট প্রিন্ট করুন", "Print receipt") }}</button>
-      <a class="gateway-button gateway-button-ghost" href="/i/{{ invoice.public_token }}">{{ t("ইনভয়েসে ফিরুন", "Back to invoice") }}</a>
+      <button type="button" class="primary-button" onclick="window.print()">{{ t("রিসিট প্রিন্ট করুন", "Print receipt") }}</button>
+      <a class="secondary-button" href="/i/{{ invoice.public_token }}">{{ t("ইনভয়েসে ফিরুন", "Back to invoice") }}</a>
     </div>
 
-    <p class="gateway-receipt-note">
-      <span class="only-bn">
-        এটি ব্যবসায়ীর রেকর্ড করা একটি পেমেন্ট নিশ্চিতকরণ। এটি কর ইনভয়েস নয়।
-        AmarPay কখনও আপনার ওয়ালেট PIN, OTP বা ব্যাংকিং পাসওয়ার্ড চায় না।
-      </span>
-      <span class="only-en">
-        This confirms a payment recorded by the business. It is not a tax invoice.
-        AmarPay never asks for your wallet PIN, OTP, or banking password.
-      </span>
-    </p>
-  </section>
+    <p class="receipt-note">{{ t("এটি ব্যবসায়ীর রেকর্ড করা একটি পেমেন্ট নিশ্চিতকরণ। এটি কর ইনভয়েস নয়। AmarPay কখনও আপনার ওয়ালেট PIN, OTP বা ব্যাংকিং পাসওয়ার্ড চায় না।", "This confirms a payment recorded by the business. It is not a tax invoice. AmarPay never asks for your wallet PIN, OTP, or banking password.") }}</p>
+  </div>
 </div>
+{% endblock %}
+
+{% block payment_scripts %}
+<script>
+  (function () {
+    var html = document.documentElement;
+    var btn = document.getElementById('langToggleBtn');
+    if (!btn) return;
+    var saved = localStorage.getItem('amarpay-lang');
+    if (saved) { html.lang = saved; }
+    btn.addEventListener('click', function () {
+      var next = html.lang === 'bn' ? 'en' : 'bn';
+      html.lang = next;
+      localStorage.setItem('amarpay-lang', next);
+    });
+  })();
+</script>
 {% endblock %}
